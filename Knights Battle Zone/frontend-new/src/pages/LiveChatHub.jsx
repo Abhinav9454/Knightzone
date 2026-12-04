@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   Bot,
-  MessageSquare,
   Send,
-  Sparkles,
   ThumbsUp,
   ThumbsDown,
   Check,
@@ -13,24 +11,17 @@ import {
   LifeBuoy,
   Clock,
   Star,
-  User,
-  Shield,
-  HelpCircle,
   Download,
-  Trash2,
   AlertTriangle,
-  Code2,
-  Terminal,
-  Activity,
-  Zap,
+  Shield,
   BookOpen,
   ArrowRight,
-  RefreshCw,
   Plus,
 } from "lucide-react";
 import { chatApi, liveChatApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+
+const nowTimestamp = () => new Date().toISOString();
 
 const QUICK_KNOWLEDGE_TOPICS = [
   {
@@ -66,8 +57,7 @@ const QUICK_KNOWLEDGE_TOPICS = [
 ];
 
 export default function LiveChatHub() {
-  const { user, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
+  const { isAuthenticated } = useAuth();
 
   const [activeChannel, setActiveChannel] = useState("ai"); // "ai" | "live" | "faqs"
 
@@ -80,12 +70,12 @@ export default function LiveChatHub() {
     return generated;
   });
 
-  const [aiMessages, setAiMessages] = useState([
+  const [aiMessages, setAiMessages] = useState(() => [
     {
       id: "welcome-hub",
       sender: "bot",
       text: "⚔️ **Welcome to Knightzone Command Hub & Intelligence Center!**\n\nI am your dedicated **Knight AI Companion**. You can query me on algorithm design, contest problem analysis, live quiz strategies, resume screening criteria, or platform support.\n\nType your query below or pick a topic from the sidebar!",
-      timestamp: new Date().toISOString(),
+      timestamp: nowTimestamp(),
     },
   ]);
   const [aiInput, setAiInput] = useState("");
@@ -107,6 +97,8 @@ export default function LiveChatHub() {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackText, setFeedbackText] = useState("");
+  const [hubError, setHubError] = useState("");
+  const [confirmClearAi, setConfirmClearAi] = useState(false);
 
   const messagesEndRef = useRef(null);
 
@@ -120,6 +112,7 @@ export default function LiveChatHub() {
 
   // Load past AI history
   useEffect(() => {
+    if (!isAuthenticated) return;
     chatApi
       .getHistory(sessionId)
       .then((history) => {
@@ -135,10 +128,19 @@ export default function LiveChatHub() {
         }
       })
       .catch(() => {});
-  }, [sessionId]);
+  }, [sessionId, isAuthenticated]);
+
+  const loadLiveMessages = useCallback(async (convId) => {
+    try {
+      const msgs = await liveChatApi.getMessages(convId);
+      if (Array.isArray(msgs)) {
+        setLiveMessages(msgs);
+      }
+    } catch {}
+  }, []);
 
   // Load Live Conversations
-  const loadConversations = async () => {
+  const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
       const data = await liveChatApi.getMyConversations();
@@ -151,22 +153,16 @@ export default function LiveChatHub() {
         }
       }
     } catch {}
-  };
-
-  const loadLiveMessages = async (convId) => {
-    try {
-      const msgs = await liveChatApi.getMessages(convId);
-      if (Array.isArray(msgs)) {
-        setLiveMessages(msgs);
-      }
-    } catch {}
-  };
+  }, [isAuthenticated, activeConversation, loadLiveMessages]);
 
   useEffect(() => {
     if (activeChannel === "live" && isAuthenticated) {
-      loadConversations();
+      const t = setTimeout(() => {
+        loadConversations();
+      }, 0);
+      return () => clearTimeout(t);
     }
-  }, [activeChannel, isAuthenticated]);
+  }, [activeChannel, isAuthenticated, loadConversations]);
 
   // Auto polling for live conversation
   useEffect(() => {
@@ -177,7 +173,7 @@ export default function LiveChatHub() {
       loadLiveMessages(activeConversation.id);
     }, 3500);
     return () => clearInterval(interval);
-  }, [activeChannel, activeConversation]);
+  }, [activeChannel, activeConversation, loadLiveMessages]);
 
   // Send AI Message
   const handleSendAi = async (customText = null) => {
@@ -207,35 +203,12 @@ export default function LiveChatHub() {
         },
       ]);
     } catch {
-      let geminiReply = null;
-      const key = import.meta.env.VITE_GEMINI_API_KEY;
-      if (key) {
-        try {
-          const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: textToSend }] }],
-              }),
-            }
-          );
-          if (geminiRes.ok) {
-            const data = await geminiRes.json();
-            geminiReply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          }
-        } catch (e) {
-          console.warn("Direct Gemini fallback error:", e);
-        }
-      }
-
       setAiMessages((prev) => [
         ...prev,
         {
           id: "bot-" + Date.now(),
           sender: "bot",
-          text: geminiReply || `⚡ **Knight AI:** Regarding "${textToSend}":\n- **Live Contests:** Strict full-screen anti-cheat enforced (>3 window blurs results in forfeit).\n- **Resume Auditor:** Live HR criteria with power verbs upgrade.\n- **Need human support?** Select **Live Staff Support Desk** from the left panel!`,
+          text: `⚡ **Knight AI:** Regarding "${textToSend}":\n- **Live Contests:** Strict full-screen anti-cheat enforced (>3 window blurs results in forfeit).\n- **Resume Auditor:** Live HR criteria with power verbs upgrade.\n- **Need human support?** Select **Live Staff Support Desk** from the left panel!`,
           timestamp: new Date().toISOString(),
         },
       ]);
@@ -246,7 +219,7 @@ export default function LiveChatHub() {
 
   // Clear AI chat
   const handleClearAi = () => {
-    if (!window.confirm("Clear current AI chat history?")) return;
+    setConfirmClearAi(false);
     const newSess = "sess_" + Math.random().toString(36).slice(2, 10);
     setSessionId(newSess);
     localStorage.setItem("knight_chat_session", newSess);
@@ -294,8 +267,8 @@ export default function LiveChatHub() {
       setActiveConversation(conv);
       setMyConversations((prev) => [conv, ...prev]);
       loadLiveMessages(conv.id);
-    } catch (err) {
-      alert("Failed to create ticket.");
+    } catch {
+      setHubError("Failed to create ticket.");
     } finally {
       setIsSendingLive(false);
     }
@@ -314,7 +287,7 @@ export default function LiveChatHub() {
       setLiveMessages((prev) => [...prev, sent]);
       setLiveInput("");
     } catch (err) {
-      alert("Failed to send message: " + (err.response?.data?.message || err.message));
+      setHubError("Failed to send message: " + (err.response?.data?.message || err.message));
     } finally {
       setIsSendingLive(false);
     }
@@ -328,7 +301,7 @@ export default function LiveChatHub() {
       setActiveConversation((prev) => ({ ...prev, status: "CLOSED" }));
       setShowFeedbackModal(true);
     } catch {
-      alert("Failed to close conversation.");
+      setHubError("Failed to close conversation.");
     }
   };
 
@@ -347,26 +320,26 @@ export default function LiveChatHub() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0c0f0a] text-white">
+    <div className="min-h-screen bg-[#F4F5F8] text-[#0A0E1A]">
       {/* Top Banner / Header */}
-      <div className="border-b border-white/10 bg-[#121610]/95 px-6 py-4 backdrop-blur-md">
+      <div className="border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-4 backdrop-blur-xl">
         <div className="mx-auto max-w-7xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#c5ff55]/15 border border-[#c5ff55]/30 text-[#c5ff55] shadow-lg shadow-[#c5ff55]/20">
-              <Bot size={24} />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
+              <Bot size={22} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-black tracking-tight text-white">
-                  Knight Intelligence & Support Hub
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-heading text-lg font-extrabold tracking-tight text-[#0A0E1A]">
+                  Knight Intelligence &amp; Support Hub
                 </h1>
-                <span className="rounded-full bg-[#c5ff55]/15 px-2 py-0.5 text-[10px] font-black text-[#c5ff55] border border-[#c5ff55]/30 flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#c5ff55] animate-ping"></span>
+                <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46] border border-[#A7F3D0] flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#059669] animate-pulse" />
                   LIVE ENGINE
                 </span>
               </div>
-              <p className="text-xs text-[#8f9d8a]">
-                AI-Powered Code & Algorithmic Companion • Human Moderator Live Support
+              <p className="text-xs text-[#5A6478]">
+                AI-Powered Code &amp; Algorithmic Companion • Human Moderator Live Support
               </p>
             </div>
           </div>
@@ -375,47 +348,82 @@ export default function LiveChatHub() {
             <button
               type="button"
               onClick={handleExportChat}
-              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#aab1a1] hover:bg-white/10 hover:text-white transition"
+              className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-[#5A6478] hover:bg-gray-50 hover:text-[#0A0E1A] transition"
             >
               <Download size={14} /> Export Log
             </button>
-            <button
-              type="button"
-              onClick={handleClearAi}
-              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/10 transition"
-            >
-              <RotateCcw size={14} /> New Session
-            </button>
+            {confirmClearAi ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleClearAi}
+                  className="rounded-xl bg-[#E5322D] px-3 py-2 text-xs font-bold text-white hover:bg-[#D32F2F] transition"
+                >
+                  Confirm Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAi(false)}
+                  className="rounded-xl border border-gray-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAi(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
+              >
+                <RotateCcw size={14} /> New Session
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* Main Workspace: 3 Columns Layout */}
       <div className="mx-auto max-w-7xl p-4 lg:p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-140px)] min-h-[640px]">
+        {hubError && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#B91C1C]">
+            <span>{hubError}</span>
+            <button
+              type="button"
+              onClick={() => setHubError("")}
+              className="font-bold hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:h-[calc(100vh-140px)] min-h-[620px]">
           {/* ============================================================== */}
           {/* LEFT COLUMN: Channels & Tickets Navigation (3 cols)            */}
           {/* ============================================================== */}
-          <div className="lg:col-span-3 flex flex-col rounded-3xl border border-white/10 bg-[#121610] p-4 shadow-xl space-y-5 overflow-hidden">
+          <div className="lg:col-span-3 flex flex-col rounded-2xl border border-gray-200 bg-white p-4 shadow-xs space-y-5 overflow-hidden">
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block mb-2 px-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block mb-2 px-1">
                 Communication Channels
               </span>
               <div className="space-y-1.5">
                 <button
                   type="button"
                   onClick={() => setActiveChannel("ai")}
-                  className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-bold transition ${
+                  className={`w-full flex items-center justify-between rounded-xl px-3.5 py-3 text-xs font-semibold transition ${
                     activeChannel === "ai"
-                      ? "bg-[#c5ff55] text-[#0c0f0a] shadow-md shadow-[#c5ff55]/20 font-black"
-                      : "text-[#aab1a1] hover:bg-white/5 hover:text-white"
+                      ? "bg-[#E5322D] text-white shadow-xs font-bold"
+                      : "text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Bot size={18} />
                     <span>Knight AI Assistant</span>
                   </div>
-                  <span className="rounded bg-black/20 px-1.5 py-0.5 text-[9px] uppercase font-mono">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9px] uppercase font-mono ${
+                      activeChannel === "ai" ? "bg-white/20 text-white" : "bg-gray-100 text-[#5A6478]"
+                    }`}
+                  >
                     24/7
                   </span>
                 </button>
@@ -423,10 +431,10 @@ export default function LiveChatHub() {
                 <button
                   type="button"
                   onClick={() => setActiveChannel("live")}
-                  className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-bold transition ${
+                  className={`w-full flex items-center justify-between rounded-xl px-3.5 py-3 text-xs font-semibold transition ${
                     activeChannel === "live"
-                      ? "bg-[#c5ff55] text-[#0c0f0a] shadow-md shadow-[#c5ff55]/20 font-black"
-                      : "text-[#aab1a1] hover:bg-white/5 hover:text-white"
+                      ? "bg-[#E5322D] text-white shadow-xs font-bold"
+                      : "text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -434,22 +442,22 @@ export default function LiveChatHub() {
                     <span>Live Staff Support</span>
                   </div>
                   {activeConversation && activeConversation.status !== "CLOSED" && (
-                    <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
+                    <span className="h-2 w-2 rounded-full bg-[#059669]" />
                   )}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveChannel("faqs")}
-                  className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-bold transition ${
+                  className={`w-full flex items-center justify-between rounded-xl px-3.5 py-3 text-xs font-semibold transition ${
                     activeChannel === "faqs"
-                      ? "bg-[#c5ff55] text-[#0c0f0a] shadow-md shadow-[#c5ff55]/20 font-black"
-                      : "text-[#aab1a1] hover:bg-white/5 hover:text-white"
+                      ? "bg-[#E5322D] text-white shadow-xs font-bold"
+                      : "text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <BookOpen size={18} />
-                    <span>Knowledge & FAQs</span>
+                    <span>Knowledge &amp; FAQs</span>
                   </div>
                 </button>
               </div>
@@ -457,24 +465,24 @@ export default function LiveChatHub() {
 
             {/* Live Support Tickets List if in Live Mode */}
             {activeChannel === "live" && (
-              <div className="flex-1 flex flex-col overflow-hidden border-t border-white/10 pt-4">
+              <div className="flex-1 flex flex-col overflow-hidden border-t border-gray-200 pt-4">
                 <div className="flex items-center justify-between mb-2 px-1">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-[#788874]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478]">
                     Your Support Tickets
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowNewTicketModal(true)}
-                    className="flex items-center gap-1 text-[10px] font-black text-[#c5ff55] hover:underline"
+                    className="flex items-center gap-1 text-[11px] font-bold text-[#E5322D] hover:underline"
                   >
                     <Plus size={12} /> New Ticket
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-thin scrollbar-thumb-white/10">
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                   {myConversations.length === 0 ? (
-                    <div className="py-6 text-center text-[11px] text-[#8f9d8a]">
-                      No tickets open. Click "New Ticket" to chat with human staff.
+                    <div className="py-6 text-center text-[11px] text-[#5A6478]">
+                      No tickets open. Click &quot;New Ticket&quot; to chat with human staff.
                     </div>
                   ) : (
                     myConversations.map((c) => (
@@ -484,27 +492,27 @@ export default function LiveChatHub() {
                           setActiveConversation(c);
                           loadLiveMessages(c.id);
                         }}
-                        className={`rounded-2xl border p-3 cursor-pointer transition text-xs ${
+                        className={`rounded-xl border p-3 cursor-pointer transition text-xs ${
                           activeConversation?.id === c.id
-                            ? "border-[#c5ff55] bg-[#c5ff55]/10"
-                            : "border-white/10 bg-white/5 hover:border-white/20"
+                            ? "border-[#E5322D] bg-[#FEF2F2]"
+                            : "border-gray-200 bg-[#F8FAFC] hover:border-gray-300"
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="font-mono font-bold text-white">Ticket #{c.id}</span>
+                          <span className="font-mono font-bold text-[#0A0E1A]">Ticket #{c.id}</span>
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase border ${
                               c.status === "WAITING"
-                                ? "bg-amber-400/20 text-amber-400"
+                                ? "bg-amber-50 text-amber-800 border-amber-200"
                                 : c.status === "ASSIGNED"
-                                ? "bg-emerald-400/20 text-emerald-400"
-                                : "bg-white/10 text-[#8f9d8a]"
+                                ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                                : "bg-gray-100 text-[#5A6478] border-gray-200"
                             }`}
                           >
                             {c.status}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#8f9d8a] line-clamp-1">
+                        <p className="text-[11px] text-[#5A6478] line-clamp-1">
                           {c.summary || c.category}
                         </p>
                       </div>
@@ -515,18 +523,18 @@ export default function LiveChatHub() {
             )}
 
             {/* System Status Footnote */}
-            <div className="mt-auto border-t border-white/10 pt-3 text-[10px] text-[#788874] space-y-1">
+            <div className="mt-auto border-t border-gray-200 pt-3 text-[10px] text-[#5A6478] space-y-1">
               <div className="flex items-center justify-between">
                 <span>AI Gateway</span>
-                <span className="font-bold text-[#c5ff55]">OPERATIONAL</span>
+                <span className="font-bold text-[#059669]">OPERATIONAL</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Support Queue</span>
-                <span className="font-bold text-[#aab1a1]">ACTIVE</span>
+                <span className="font-bold text-[#0A0E1A]">ACTIVE</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Session ID</span>
-                <span className="font-mono text-[#aab1a1] truncate max-w-[100px]">{sessionId}</span>
+                <span className="font-mono text-[#0A0E1A] truncate max-w-[100px]">{sessionId}</span>
               </div>
             </div>
           </div>
@@ -534,12 +542,12 @@ export default function LiveChatHub() {
           {/* ============================================================== */}
           {/* CENTER COLUMN: Main Chat Conversation View (6 cols)            */}
           {/* ============================================================== */}
-          <div className="lg:col-span-6 flex flex-col rounded-3xl border border-white/10 bg-[#161a14] shadow-xl overflow-hidden">
+          <div className="lg:col-span-6 flex flex-col rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden min-h-[500px]">
             {/* ----------------- AI CHATBOT MODE ----------------- */}
             {activeChannel === "ai" && (
               <div className="flex flex-1 flex-col overflow-hidden">
                 {/* Chat Feed */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-4 scrollbar-thin scrollbar-thumb-white/10">
+                <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
                   {aiMessages.map((msg) => (
                     <div
                       key={msg.id}
@@ -549,7 +557,7 @@ export default function LiveChatHub() {
                     >
                       <div className="flex items-end gap-2.5 max-w-[88%]">
                         {msg.sender === "bot" && (
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#c5ff55]/15 border border-[#c5ff55]/30 text-[#c5ff55]">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
                             <Bot size={15} />
                           </div>
                         )}
@@ -557,14 +565,14 @@ export default function LiveChatHub() {
                         <div
                           className={`rounded-2xl p-4 text-xs leading-relaxed transition ${
                             msg.sender === "user"
-                              ? "bg-[#c5ff55] text-[#0c0f0a] font-semibold rounded-br-none shadow-md shadow-[#c5ff55]/15"
-                              : "bg-[#121610] text-[#e0e4dc] border border-white/10 rounded-bl-none shadow-lg"
+                              ? "bg-[#E5322D] text-white font-medium rounded-br-none shadow-xs"
+                              : "bg-white text-[#0A0E1A] border border-gray-200 rounded-bl-none shadow-2xs"
                           }`}
                         >
                           <div className="whitespace-pre-wrap font-sans">{msg.text}</div>
 
                           {msg.sender === "bot" && (
-                            <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2 text-[10px] text-[#788874]">
+                            <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-[10px] text-[#5A6478]">
                               <span>
                                 {new Date(msg.timestamp).toLocaleTimeString([], {
                                   hour: "2-digit",
@@ -579,11 +587,11 @@ export default function LiveChatHub() {
                                     setCopiedId(msg.id);
                                     setTimeout(() => setCopiedId(null), 2000);
                                   }}
-                                  className="hover:text-white p-1 rounded transition"
+                                  className="hover:text-[#0A0E1A] p-1 rounded transition"
                                   title="Copy text"
                                 >
                                   {copiedId === msg.id ? (
-                                    <Check size={12} className="text-[#c5ff55]" />
+                                    <Check size={12} className="text-[#059669]" />
                                   ) : (
                                     <Copy size={12} />
                                   )}
@@ -593,7 +601,7 @@ export default function LiveChatHub() {
                                   onClick={() =>
                                     chatApi.sendFeedback({ sessionId, rating: 1, comment: "Good" })
                                   }
-                                  className="hover:text-[#c5ff55] p-1 rounded transition"
+                                  className="hover:text-[#059669] p-1 rounded transition"
                                   title="Helpful"
                                 >
                                   <ThumbsUp size={12} />
@@ -603,7 +611,7 @@ export default function LiveChatHub() {
                                   onClick={() =>
                                     chatApi.sendFeedback({ sessionId, rating: -1, comment: "Needs work" })
                                   }
-                                  className="hover:text-rose-400 p-1 rounded transition"
+                                  className="hover:text-[#E5322D] p-1 rounded transition"
                                   title="Not helpful"
                                 >
                                   <ThumbsDown size={12} />
@@ -617,11 +625,11 @@ export default function LiveChatHub() {
                   ))}
 
                   {isAiTyping && (
-                    <div className="flex items-center gap-2.5 text-xs text-[#8f9d8a] pl-2">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#c5ff55]/15 text-[#c5ff55]">
+                    <div className="flex items-center gap-2.5 text-xs text-[#5A6478] pl-2">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#E5322D]">
                         <Bot size={15} className="animate-spin" />
                       </div>
-                      <span className="font-mono text-xs">Knight AI is thinking & coding...</span>
+                      <span className="font-mono text-xs">Knight AI is thinking &amp; coding...</span>
                     </div>
                   )}
 
@@ -634,19 +642,19 @@ export default function LiveChatHub() {
                     e.preventDefault();
                     handleSendAi();
                   }}
-                  className="border-t border-white/10 bg-[#121610] p-4 flex items-center gap-3"
+                  className="border-t border-gray-200 bg-white p-4 flex items-center gap-3"
                 >
                   <input
                     type="text"
                     placeholder="Ask about DSA, contests, resume audits, or coding tips..."
                     value={aiInput}
                     onChange={(e) => setAiInput(e.target.value)}
-                    className="flex-1 rounded-2xl border border-white/15 bg-black/50 px-4 py-3 text-xs text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none transition"
+                    className="flex-1 rounded-xl border border-gray-200 bg-[#F8FAFC] px-4 py-2.5 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                   />
                   <button
                     type="submit"
                     disabled={!aiInput.trim() || isAiTyping}
-                    className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#c5ff55] text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-40 transition shadow-lg shadow-[#c5ff55]/20"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5322D] text-white hover:bg-[#D32F2F] disabled:opacity-40 transition shadow-xs"
                   >
                     <Send size={16} />
                   </button>
@@ -659,14 +667,14 @@ export default function LiveChatHub() {
               <div className="flex flex-1 flex-col overflow-hidden">
                 {!isAuthenticated ? (
                   <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                    <Shield size={42} className="text-[#c5ff55] mb-3" />
-                    <h3 className="text-base font-black text-white">Authentication Required</h3>
-                    <p className="text-xs text-[#8f9d8a] max-w-sm mt-1 mb-6 leading-relaxed">
+                    <Shield size={42} className="text-[#E5322D] mb-3" />
+                    <h3 className="font-heading text-base font-extrabold text-[#0A0E1A]">Authentication Required</h3>
+                    <p className="text-xs text-[#5A6478] max-w-sm mt-1 mb-6 leading-relaxed">
                       Please sign in with your Knightzone account to open a direct live channel with our mentors and technical support staff.
                     </p>
                     <Link
                       to="/login"
-                      className="rounded-2xl bg-[#c5ff55] px-6 py-2.5 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] transition"
+                      className="rounded-xl bg-[#E5322D] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] transition"
                     >
                       Login Now
                     </Link>
@@ -674,21 +682,21 @@ export default function LiveChatHub() {
                 ) : activeConversation ? (
                   <div className="flex flex-1 flex-col overflow-hidden">
                     {/* Ticket Header Bar */}
-                    <div className="flex items-center justify-between border-b border-white/10 bg-[#121610] px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono font-bold text-sm text-[#c5ff55]">
+                    <div className="flex items-center justify-between border-b border-gray-200 bg-white px-5 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono font-bold text-sm text-[#E5322D]">
                           #{activeConversation.id}
                         </span>
-                        <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-[#aab1a1]">
+                        <span className="rounded bg-gray-100 border border-gray-200 px-2 py-0.5 text-[10px] font-bold uppercase text-[#5A6478]">
                           {activeConversation.category}
                         </span>
                         <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase border ${
                             activeConversation.status === "WAITING"
-                              ? "bg-amber-400/20 text-amber-400"
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
                               : activeConversation.status === "ASSIGNED"
-                              ? "bg-emerald-400/20 text-emerald-400"
-                              : "bg-white/10 text-[#8f9d8a]"
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                              : "bg-gray-100 text-[#5A6478] border-gray-200"
                           }`}
                         >
                           {activeConversation.status}
@@ -699,18 +707,18 @@ export default function LiveChatHub() {
                         <button
                           type="button"
                           onClick={handleCloseTicket}
-                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 transition"
+                          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
                         >
-                          Resolve & Close Ticket
+                          Resolve &amp; Close Ticket
                         </button>
                       )}
                     </div>
 
                     {/* Messages List */}
-                    <div className="flex-1 overflow-y-auto p-5 space-y-3.5 scrollbar-thin scrollbar-thumb-white/10">
+                    <div className="flex-1 overflow-y-auto p-5 space-y-3.5 bg-[#F8FAFC]">
                       {liveMessages.length === 0 ? (
-                        <div className="py-12 text-center text-xs text-[#8f9d8a]">
-                          <Clock size={28} className="mx-auto mb-2 text-[#c5ff55] animate-pulse" />
+                        <div className="py-12 text-center text-xs text-[#5A6478]">
+                          <Clock size={28} className="mx-auto mb-2 text-[#E5322D] animate-pulse" />
                           Waiting for staff response. A mentor will join your ticket shortly.
                         </div>
                       ) : (
@@ -721,14 +729,14 @@ export default function LiveChatHub() {
                               key={m.id}
                               className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}
                             >
-                              <span className="text-[10px] text-[#788874] mb-1 px-1">
+                              <span className="text-[10px] text-[#5A6478] mb-1 px-1">
                                 {isMe ? "You" : m.senderName || "Support Moderator"}
                               </span>
                               <div
                                 className={`max-w-[85%] rounded-2xl p-3.5 text-xs leading-relaxed ${
                                   isMe
-                                    ? "bg-[#c5ff55] text-[#0c0f0a] font-semibold rounded-br-none shadow-md"
-                                    : "bg-[#121610] text-white border border-white/10 rounded-bl-none shadow-md"
+                                    ? "bg-[#E5322D] text-white font-medium rounded-br-none shadow-xs"
+                                    : "bg-white text-[#0A0E1A] border border-gray-200 rounded-bl-none shadow-2xs"
                                 }`}
                               >
                                 {m.messageText}
@@ -742,12 +750,12 @@ export default function LiveChatHub() {
 
                     {/* Input or Closed Notice */}
                     {activeConversation.status === "CLOSED" ? (
-                      <div className="border-t border-white/10 bg-[#121610] p-4 text-center">
-                        <p className="text-xs text-[#8f9d8a] mb-2">This support session is closed.</p>
+                      <div className="border-t border-gray-200 bg-white p-4 text-center">
+                        <p className="text-xs text-[#5A6478] mb-2">This support session is closed.</p>
                         <button
                           type="button"
                           onClick={() => setShowNewTicketModal(true)}
-                          className="rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black text-[#0c0f0a]"
+                          className="rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-bold text-white hover:bg-[#D32F2F]"
                         >
                           Open Another Ticket
                         </button>
@@ -755,19 +763,19 @@ export default function LiveChatHub() {
                     ) : (
                       <form
                         onSubmit={handleSendLive}
-                        className="border-t border-white/10 bg-[#121610] p-4 flex items-center gap-3"
+                        className="border-t border-gray-200 bg-white p-4 flex items-center gap-3"
                       >
                         <input
                           type="text"
                           placeholder="Type response to staff support..."
                           value={liveInput}
                           onChange={(e) => setLiveInput(e.target.value)}
-                          className="flex-1 rounded-2xl border border-white/15 bg-black/50 px-4 py-3 text-xs text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none transition"
+                          className="flex-1 rounded-xl border border-gray-200 bg-[#F8FAFC] px-4 py-2.5 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                         />
                         <button
                           type="submit"
                           disabled={!liveInput.trim() || isSendingLive}
-                          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#c5ff55] text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-40 transition"
+                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5322D] text-white hover:bg-[#D32F2F] disabled:opacity-40 transition"
                         >
                           <Send size={16} />
                         </button>
@@ -776,15 +784,15 @@ export default function LiveChatHub() {
                   </div>
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                    <LifeBuoy size={42} className="text-[#c5ff55] mb-3" />
-                    <h3 className="text-base font-black text-white">Live Staff Support Desk</h3>
-                    <p className="text-xs text-[#8f9d8a] max-w-sm mt-1 mb-6 leading-relaxed">
+                    <LifeBuoy size={42} className="text-[#E5322D] mb-3" />
+                    <h3 className="font-heading text-base font-extrabold text-[#0A0E1A]">Live Staff Support Desk</h3>
+                    <p className="text-xs text-[#5A6478] max-w-sm mt-1 mb-6 leading-relaxed">
                       Connect with human organizers, judges, and mentors for immediate support during live coding contests or platform queries.
                     </p>
                     <button
                       type="button"
                       onClick={() => setShowNewTicketModal(true)}
-                      className="rounded-2xl bg-[#c5ff55] px-6 py-2.5 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] shadow-lg shadow-[#c5ff55]/20 transition"
+                      className="rounded-xl bg-[#E5322D] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] shadow-xs transition"
                     >
                       Create Support Ticket
                     </button>
@@ -796,29 +804,29 @@ export default function LiveChatHub() {
             {/* ----------------- FAQS & KNOWLEDGE MODE ----------------- */}
             {activeChannel === "faqs" && (
               <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                <h3 className="text-sm font-black uppercase tracking-wider text-white mb-2">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[#0A0E1A] mb-2">
                   Frequently Asked Questions
                 </h3>
                 <div className="space-y-3">
                   {QUICK_KNOWLEDGE_TOPICS.map((topic, idx) => (
                     <div
                       key={idx}
-                      className="rounded-2xl border border-white/10 bg-[#121610] p-4 hover:border-[#c5ff55]/40 transition"
+                      className="rounded-2xl border border-gray-200 bg-[#F8FAFC] p-4 hover:border-[#E5322D]/40 transition"
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-black text-white">{topic.title}</span>
-                        <span className="rounded bg-white/10 px-2 py-0.5 text-[9px] uppercase font-bold text-[#c5ff55]">
+                        <span className="text-xs font-bold text-[#0A0E1A]">{topic.title}</span>
+                        <span className="rounded bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[9px] uppercase font-bold text-[#B91C1C]">
                           {topic.category}
                         </span>
                       </div>
-                      <p className="text-xs text-[#8f9d8a] mb-3">{topic.query}</p>
+                      <p className="text-xs text-[#5A6478] mb-3">{topic.query}</p>
                       <button
                         type="button"
                         onClick={() => {
                           setActiveChannel("ai");
                           handleSendAi(topic.query);
                         }}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c5ff55] hover:underline"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E5322D] hover:underline"
                       >
                         Ask Knight AI <ArrowRight size={12} />
                       </button>
@@ -832,9 +840,9 @@ export default function LiveChatHub() {
           {/* ============================================================== */}
           {/* RIGHT COLUMN: Quick Prompts & Platform Guidelines (3 cols)    */}
           {/* ============================================================== */}
-          <div className="lg:col-span-3 flex flex-col rounded-3xl border border-white/10 bg-[#121610] p-5 shadow-xl space-y-5 overflow-y-auto">
+          <div className="lg:col-span-3 flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-xs space-y-5 overflow-y-auto">
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block mb-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block mb-2">
                 Quick Prompts
               </span>
               <div className="space-y-2">
@@ -846,58 +854,58 @@ export default function LiveChatHub() {
                       setActiveChannel("ai");
                       handleSendAi(t.query);
                     }}
-                    className="w-full text-left rounded-2xl border border-white/10 bg-white/5 p-3 hover:border-[#c5ff55]/40 hover:bg-[#c5ff55]/5 transition group"
+                    className="w-full text-left rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 hover:border-[#E5322D]/50 hover:bg-[#FEF2F2]/40 transition group"
                   >
-                    <div className="text-xs font-bold text-white group-hover:text-[#c5ff55] transition">
+                    <div className="text-xs font-bold text-[#0A0E1A] group-hover:text-[#E5322D] transition">
                       {t.title}
                     </div>
-                    <div className="text-[10px] text-[#788874] mt-0.5 line-clamp-1">{t.query}</div>
+                    <div className="text-[10px] text-[#5A6478] mt-0.5 line-clamp-1">{t.query}</div>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="border-t border-white/10 pt-4 space-y-3">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block">
+            <div className="border-t border-gray-200 pt-4 space-y-3">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block">
                 Platform Navigation
               </span>
-              <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+              <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
                 <Link
                   to="/contests"
-                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center text-[#aab1a1] hover:text-[#c5ff55] hover:border-[#c5ff55]/30 transition"
+                  className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-center text-[#0A0E1A] hover:text-[#E5322D] hover:border-[#E5322D]/40 transition"
                 >
                   Contests
                 </Link>
                 <Link
                   to="/arena"
-                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center text-[#aab1a1] hover:text-[#c5ff55] hover:border-[#c5ff55]/30 transition"
+                  className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-center text-[#0A0E1A] hover:text-[#E5322D] hover:border-[#E5322D]/40 transition"
                 >
                   1v1 Arena
                 </Link>
                 <Link
                   to="/quizzes"
-                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center text-[#aab1a1] hover:text-[#c5ff55] hover:border-[#c5ff55]/30 transition"
+                  className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-center text-[#0A0E1A] hover:text-[#E5322D] hover:border-[#E5322D]/40 transition"
                 >
                   Quizzes
                 </Link>
                 <Link
                   to="/resume-strength"
-                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center text-[#aab1a1] hover:text-[#c5ff55] hover:border-[#c5ff55]/30 transition"
+                  className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-center text-[#0A0E1A] hover:text-[#E5322D] hover:border-[#E5322D]/40 transition"
                 >
                   ATS Auditor
                 </Link>
               </div>
             </div>
 
-            <div className="border-t border-white/10 pt-4">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block mb-2">
-                🛡️ Live Proctoring Policy
+            <div className="border-t border-gray-200 pt-4">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block mb-2">
+                Live Proctoring Policy
               </span>
-              <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 text-[11px] text-[#aab1a1] space-y-1.5 leading-relaxed">
-                <div className="font-bold text-amber-400 flex items-center gap-1.5">
-                  <AlertTriangle size={13} /> Strict 3-Strike Rule
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-[11px] text-amber-900 space-y-1.5 leading-relaxed">
+                <div className="font-bold text-amber-800 flex items-center gap-1.5">
+                  <AlertTriangle size={13} className="text-amber-600" /> Strict 3-Strike Rule
                 </div>
-                <div>Exiting full-screen or switching tabs 3 times triggers permanent disqualification from live contests & quizzes.</div>
+                <div>Exiting full-screen or switching tabs 3 times triggers permanent disqualification from live contests &amp; quizzes.</div>
               </div>
             </div>
           </div>
@@ -906,30 +914,30 @@ export default function LiveChatHub() {
 
       {/* New Ticket Modal */}
       {showNewTicketModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-white/20 bg-[#161a14] p-6 shadow-2xl space-y-4">
-            <h4 className="text-sm font-black uppercase tracking-wider text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-[min(448px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl space-y-4">
+            <h4 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
               Open Support Ticket
             </h4>
             <div className="space-y-3">
               <div>
-                <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                   Category
                 </label>
                 <select
                   value={newTicketForm.category}
                   onChange={(e) => setNewTicketForm({ ...newTicketForm, category: e.target.value })}
-                  className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs text-white"
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A]"
                 >
-                  <option value="GENERAL_QUERY" className="bg-[#161a14]">General Query</option>
-                  <option value="CONTEST_ISSUE" className="bg-[#161a14]">Contest / Problem Issue</option>
-                  <option value="BUG_REPORT" className="bg-[#161a14]">Bug Report</option>
-                  <option value="ACCOUNT_BILLING" className="bg-[#161a14]">Account / Rating</option>
+                  <option value="GENERAL_QUERY">General Query</option>
+                  <option value="CONTEST_ISSUE">Contest / Problem Issue</option>
+                  <option value="BUG_REPORT">Bug Report</option>
+                  <option value="ACCOUNT_BILLING">Account / Rating</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                   Priority
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -938,10 +946,10 @@ export default function LiveChatHub() {
                       key={p}
                       type="button"
                       onClick={() => setNewTicketForm({ ...newTicketForm, priority: p })}
-                      className={`rounded-xl border py-2 text-xs font-black uppercase transition ${
+                      className={`rounded-xl border py-2 text-xs font-bold uppercase transition ${
                         newTicketForm.priority === p
-                          ? "border-[#c5ff55] bg-[#c5ff55]/20 text-[#c5ff55]"
-                          : "border-white/10 bg-white/5 text-[#8f9d8a]"
+                          ? "border-[#E5322D] bg-[#FEF2F2] text-[#B91C1C]"
+                          : "border-gray-200 bg-white text-[#5A6478]"
                       }`}
                     >
                       {p}
@@ -951,7 +959,7 @@ export default function LiveChatHub() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                   Issue Summary *
                 </label>
                 <textarea
@@ -960,7 +968,7 @@ export default function LiveChatHub() {
                   placeholder="Describe your issue in detail..."
                   value={newTicketForm.summary}
                   onChange={(e) => setNewTicketForm({ ...newTicketForm, summary: e.target.value })}
-                  className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs text-white placeholder-[#5a6b56]"
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] placeholder-[#5A6478]"
                 />
               </div>
             </div>
@@ -969,7 +977,7 @@ export default function LiveChatHub() {
               <button
                 type="button"
                 onClick={() => setShowNewTicketModal(false)}
-                className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-bold text-[#8f9d8a]"
+                className="flex-1 rounded-xl border border-gray-200 bg-white py-2.5 text-xs font-semibold text-[#5A6478] hover:bg-gray-50"
               >
                 Cancel
               </button>
@@ -977,7 +985,7 @@ export default function LiveChatHub() {
                 type="button"
                 onClick={handleCreateTicket}
                 disabled={!newTicketForm.summary.trim() || isSendingLive}
-                className="flex-1 rounded-xl bg-[#c5ff55] py-2.5 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-50"
+                className="flex-1 rounded-xl bg-[#E5322D] py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] disabled:opacity-50"
               >
                 Submit Ticket
               </button>
@@ -988,11 +996,11 @@ export default function LiveChatHub() {
 
       {/* Feedback Modal */}
       {showFeedbackModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-white/20 bg-[#161a14] p-6 text-center space-y-4 shadow-2xl">
-            <Check size={36} className="mx-auto text-[#c5ff55]" />
-            <h4 className="text-base font-black text-white">Ticket Resolved!</h4>
-            <p className="text-xs text-[#8f9d8a]">How would you rate the support received?</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-[min(448px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 text-center space-y-4 shadow-2xl">
+            <Check size={36} className="mx-auto text-[#059669]" />
+            <h4 className="font-heading text-base font-extrabold text-[#0A0E1A]">Ticket Resolved!</h4>
+            <p className="text-xs text-[#5A6478]">How would you rate the support received?</p>
             <div className="flex justify-center gap-2">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
@@ -1003,7 +1011,7 @@ export default function LiveChatHub() {
                 >
                   <Star
                     size={24}
-                    className={star <= feedbackRating ? "fill-amber-400" : "text-[#5a6b56]"}
+                    className={star <= feedbackRating ? "fill-amber-400" : "text-gray-300"}
                   />
                 </button>
               ))}
@@ -1013,14 +1021,14 @@ export default function LiveChatHub() {
               placeholder="Optional remarks..."
               value={feedbackText}
               onChange={(e) => setFeedbackText(e.target.value)}
-              className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs text-white"
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A]"
             />
             <button
               type="button"
               onClick={handleSubmitFeedback}
-              className="w-full rounded-xl bg-[#c5ff55] py-2.5 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83]"
+              className="w-full rounded-xl bg-[#E5322D] py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F]"
             >
-              Submit & Done
+              Submit &amp; Done
             </button>
           </div>
         </div>

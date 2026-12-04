@@ -42,6 +42,10 @@ public class JwtService {
         return jwtConfig.getRefreshExpiration();
     }
 
+    public String extractEmailOrThrow(String token) {
+        return extractAllClaims(token).getSubject();
+    }
+
     public String extractEmail(String token) {
         try {
             return extractAllClaims(token).getSubject();

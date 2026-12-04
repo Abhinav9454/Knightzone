@@ -1,128 +1,36 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Briefcase,
   Building2,
   MapPin,
   DollarSign,
-  Calendar,
   Search,
   CheckCircle2,
   Clock,
   ArrowRight,
-  ExternalLink,
   Send,
-  FileText,
   AlertCircle,
   Sparkles,
-  ShieldCheck,
   Target,
-  TrendingUp,
   UploadCloud,
   FileCheck,
   Cpu,
-  Layers,
   Award,
-  Filter,
   Check,
   X,
-  AlertTriangle,
   RefreshCw,
   Eye,
-  ChevronRight,
-  UserCheck,
-  Star,
-  BookOpen,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { jobsApi, placementApi, resumeApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { KnightCrest, TrophyIllustration, RankBadge } from "../components/svg";
-
-const SAMPLE_JOBS = [
-  {
-    id: 1,
-    title: "Software Development Engineer - SDE 1",
-    companyName: "Razorpay",
-    location: "Bangalore, India (Hybrid)",
-    salary: "₹18 - ₹24 LPA",
-    salaryRange: "₹18 - ₹24 LPA",
-    employmentType: "Full-time",
-    requirements: "Strong proficiency in Java or C++, Data Structures, Algorithms, REST APIs, and microservices architecture.",
-    description: "Build mission-critical payment gateways, distributed financial ledgers, and ultra-low-latency transaction engines handling 10,000+ TPS.",
-    eligibilityCriteria: "B.Tech/B.E in CS/IT/ECE with >= 7.5 CGPA. Contest rating >= 1400 or equivalent problem-solving track record.",
-    requiredRating: 1400,
-    skills: ["Java", "Spring Boot", "Data Structures", "MySQL", "Distributed Systems"],
-    deadline: "2026-11-30",
-  },
-  {
-    id: 2,
-    title: "Frontend Systems Engineer",
-    companyName: "Swiggy",
-    location: "Bangalore, India",
-    salary: "₹16 - ₹22 LPA",
-    salaryRange: "₹16 - ₹22 LPA",
-    employmentType: "Full-time",
-    requirements: "Expertise in React, TypeScript, responsive UX, state management, and modern web application optimization.",
-    description: "Architect delightful consumer web interfaces powering millions of live food and quick-commerce orders with micro-frontend architectures.",
-    eligibilityCriteria: "Graduating 2026/2025. Strong grasp of DOM performance, modern CSS/Tailwind, and state persistence.",
-    requiredRating: 1300,
-    skills: ["React", "TypeScript", "Tailwind CSS", "Redux", "Web Performance"],
-    deadline: "2026-12-15",
-  },
-  {
-    id: 3,
-    title: "Cloud Infrastructure & Systems Engineer",
-    companyName: "Atlassian",
-    location: "Remote / Bengaluru",
-    salary: "₹24 - ₹32 LPA",
-    salaryRange: "₹24 - ₹32 LPA",
-    employmentType: "Full-time",
-    requirements: "Experience with cloud platforms (AWS/GCP), containerization (Docker, Kubernetes), and high-scale systems.",
-    description: "Design and scale the next generation of cloud collaboration services trusted by engineering teams globally.",
-    eligibilityCriteria: "Contest rating >= 1550 or demonstrated open-source cloud infrastructure contributions.",
-    requiredRating: 1550,
-    skills: ["Golang", "AWS", "Kubernetes", "Microservices", "Docker"],
-    deadline: "2026-12-05",
-  },
-  {
-    id: 4,
-    title: "Algorithmic Research Specialist",
-    companyName: "Knightzone Labs",
-    location: "Remote",
-    salary: "₹60,000 / month",
-    salaryRange: "₹60,000 / month",
-    employmentType: "Internship",
-    requirements: "Top contest rating (>1500), passion for competitive programming, graph algorithms, and automated test generators.",
-    description: "Design benchmark algorithmic contest challenges, automated evaluation harnesses, and problem analysis editorials.",
-    eligibilityCriteria: "Demonstrated rating >= 1500 in Knightzone or top Codeforces/LeetCode tier.",
-    requiredRating: 1500,
-    skills: ["C++", "Algorithms", "Graph Theory", "Dynamic Programming"],
-    deadline: "2026-11-20",
-  },
-  {
-    id: 5,
-    title: "Full Stack Engineer (Early Stage)",
-    companyName: "Zepto",
-    location: "Mumbai / Bengaluru",
-    salary: "₹15 - ₹20 LPA",
-    salaryRange: "₹15 - ₹20 LPA",
-    employmentType: "Full-time",
-    requirements: "Proficiency with Node.js, React, Redis caching, Postgres, and high-frequency dispatch microservices.",
-    description: "Empower dark-store routing automation and ultra-fast 10-minute grocery delivery logistics across tier-1 cities.",
-    eligibilityCriteria: "Pre-final and final year students with 2+ full-stack production projects.",
-    requiredRating: 1350,
-    skills: ["Node.js", "React", "PostgreSQL", "Redis", "Kafka"],
-    deadline: "2026-12-20",
-  },
-];
+import { KnightCrest, TrophyIllustration } from "../components/svg";
 
 export default function Jobs() {
   const navigate = useNavigate();
   const { isAuthenticated, user } = useAuth();
-  const { isNight } = useTheme();
 
-  const [jobs, setJobs] = useState(SAMPLE_JOBS);
+  const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
   const [activeTab, setActiveTab] = useState("openings"); // "openings" | "applications" | "readiness" | "resume"
   const [loading, setLoading] = useState(false);
@@ -131,6 +39,7 @@ export default function Jobs() {
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL"); // "ALL" | "Full-time" | "Internship" | "Remote"
+  const [applyError, setApplyError] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState("ALL");
 
   // Readiness State
@@ -139,7 +48,7 @@ export default function Jobs() {
 
   // Resume State
   const [resumeData, setResumeData] = useState(null);
-  const [loadingResume, setLoadingResume] = useState(false);
+  const [, setLoadingResume] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
   const [resumeUploadNote, setResumeUploadNote] = useState("");
 
@@ -151,21 +60,13 @@ export default function Jobs() {
   const [submitting, setSubmitting] = useState(false);
   const [applySuccess, setApplySuccess] = useState(false);
 
-  useEffect(() => {
-    loadJobsData();
-  }, [isAuthenticated]);
-
-  const loadJobsData = async () => {
+  const loadJobsData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
 
       const jobsData = await jobsApi.getAll();
-      if (Array.isArray(jobsData) && jobsData.length > 0) {
-        setJobs(jobsData);
-      } else {
-        setJobs(SAMPLE_JOBS);
-      }
+      setJobs(Array.isArray(jobsData) ? jobsData : []);
 
       if (isAuthenticated) {
         try {
@@ -176,35 +77,30 @@ export default function Jobs() {
         }
       }
     } catch (err) {
-      console.warn("Failed to load remote jobs, falling back to verified opportunities:", err);
-      setJobs(SAMPLE_JOBS);
+      console.warn("Failed to load remote jobs:", err);
+      setJobs([]);
+      setError("Unable to load job opportunities from backend.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadJobsData();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadJobsData]);
 
   const loadReadiness = async (force = false) => {
     if (readinessData && !force) return;
     try {
       setLoadingReadiness(true);
       const res = await placementApi.getReadiness();
-      setReadinessData(res);
+      setReadinessData(res || null);
     } catch (err) {
       console.warn("Readiness error:", err);
-      setReadinessData({
-        topics: [
-          { name: "Data Structures", mastery: 78, importance: "HIGH" },
-          { name: "Algorithms", mastery: 64, importance: "HIGH" },
-          { name: "System Design", mastery: 52, importance: "HIGH" },
-          { name: "Database", mastery: 72, importance: "MEDIUM" },
-          { name: "OOP Concepts", mastery: 84, importance: "MEDIUM" },
-        ],
-        companies: [
-          { name: "Google", match: 74, requiredTopics: ["Algorithms", "System Design", "Data Structures"] },
-          { name: "Microsoft", match: 86, requiredTopics: ["Data Structures", "Algorithms", "OOP Concepts"] },
-          { name: "Amazon", match: 79, requiredTopics: ["System Design", "Algorithms", "Database"] },
-        ],
-      });
+      setReadinessData(null);
     } finally {
       setLoadingReadiness(false);
     }
@@ -215,42 +111,14 @@ export default function Jobs() {
     try {
       setLoadingResume(true);
       const res = await resumeApi.getStrength();
-      setResumeData(res);
+      setResumeData(res || null);
     } catch (err) {
-      console.warn("Resume strength fetch:", err);
-      setResumeData(getFallbackResumeData());
+      console.warn("Resume strength fetch error:", err);
+      setResumeData(null);
     } finally {
       setLoadingResume(false);
     }
   };
-
-  const getFallbackResumeData = () => ({
-    overallScore: 82,
-    score: 82,
-    grade: "A",
-    verdict: "Strong Candidate",
-    benchmark: "Top 15% among active applicants",
-    breakdown: [
-      { category: "Problem Solving", score: 88, feedback: "Consistent AC problem submissions and good algorithm grasp" },
-      { category: "Contest Experience", score: 72, feedback: "Active participant in weekly speed battles and duels" },
-      { category: "Topic Diversity", score: 68, feedback: "Expand breadth across Graphs, DP, and Segment Trees" },
-      { category: "Consistency", score: 85, feedback: "Healthy daily coding streak and high contest finish rate" },
-      { category: "Community Impact", score: 70, feedback: "Contributed editorials and participated in arena discussions" },
-    ],
-    hardChecks: [
-      { rule: "Contact Information", status: "PASS", severity: "HIGH", feedback: "Clean email, GitHub, and portfolio detected." },
-      { rule: "Action Verbs & Impact", status: "PASS", severity: "HIGH", feedback: "Strong verbs found: built, optimized, deployed." },
-      { rule: "Measurable Metrics", status: "WARN", severity: "MEDIUM", feedback: "Add quantified outcomes (e.g., 'reduced latency by 35%')." },
-      { rule: "Core Skills Match", status: "PASS", severity: "HIGH", feedback: "Matches essential DSA, OOP, and DB requirements." },
-      { rule: "ATS Page Length", status: "PASS", severity: "MEDIUM", feedback: "Single page format fits standard recruiters scan." },
-    ],
-    priorityActions: [
-      "Quantify at least 2 project bullet points with metrics (%, scale, latency, users)",
-      "Solve 5 more Hard problems under Dynamic Programming or Trees",
-      "Ensure your LinkedIn and live GitHub repo URLs are up to date",
-      "Participate in the upcoming weekend rated contest to raise contest percentile",
-    ],
-  });
 
   const handleResumeFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -262,55 +130,15 @@ export default function Jobs() {
       const formData = new FormData();
       formData.append("file", file);
 
-      try {
-        const res = await resumeApi.upload(formData);
-        if (res) {
-          setResumeData(res);
-          setResumeUploadNote(`✓ Audited "${file.name}" successfully! Score and recommendations updated.`);
-          return;
-        }
-      } catch (uploadErr) {
-        console.warn("Backend resume parser unreachable, using local ATS evaluator:", uploadErr);
-        // Fallback local ATS audit based on uploaded file
-        const fileSizeKB = Math.round(file.size / 1024);
-        const fileName = file.name;
-        const isPdfOrDocx = fileName.endsWith(".pdf") || fileName.endsWith(".docx");
-        const bonus = isPdfOrDocx ? 5 : 0;
-        const calculatedScore = Math.min(94, Math.max(72, 80 + bonus + (fileSizeKB > 50 ? 4 : 0)));
-
-        const simulatedAudit = {
-          overallScore: calculatedScore,
-          score: calculatedScore,
-          grade: calculatedScore >= 85 ? "A" : "B+",
-          verdict: "ATS Verified",
-          benchmark: "Meets partner tech company criteria",
-          uploadMeta: {
-            fileName,
-            sizeBytes: file.size,
-            message: `Resume ${fileName} (${fileSizeKB} KB) audited.`,
-          },
-          breakdown: [
-            { category: "Problem Solving", score: calculatedScore + 3, feedback: "Directly synchronized with your Knightzone solved stats" },
-            { category: "Technical Stack", score: calculatedScore, feedback: "Standard technical keywords detected in resume structure" },
-            { category: "Formatting & ATS Fit", score: isPdfOrDocx ? 90 : 75, feedback: isPdfOrDocx ? "Clean standard formatting" : "Consider uploading in PDF format" },
-            { category: "Action Verbs", score: 82, feedback: "Good active voice detected across engineering roles" },
-          ],
-          hardChecks: [
-            { rule: "Format Compatibility", status: isPdfOrDocx ? "PASS" : "WARN", severity: "HIGH", feedback: isPdfOrDocx ? "PDF/DOCX format parses smoothly in ATS." : "Convert file to standard PDF for top parsing." },
-            { rule: "File Size Compliance", status: fileSizeKB <= 2048 ? "PASS" : "WARN", severity: "MEDIUM", feedback: `${fileSizeKB} KB (Recommended: < 2MB).` },
-            { rule: "Coding Profile Sync", status: "PASS", severity: "HIGH", feedback: "Profile synced with Knightzone contest ratings." },
-            { rule: "Measurable Impact", status: "WARN", severity: "MEDIUM", feedback: "Include numbers, metrics, and latency/throughput improvements." },
-          ],
-          priorityActions: [
-            "Quantify technical contributions in project descriptions",
-            "Keep problem solving streak active to maintain Knight badge tier",
-            "Add link to your Knightzone duel profile on your resume header",
-          ],
-        };
-
-        setResumeData(simulatedAudit);
-        setResumeUploadNote(`✓ Audited "${fileName}" (${fileSizeKB} KB). Professional ATS score: ${calculatedScore}/100.`);
+      const res = await resumeApi.upload(formData);
+      if (res) {
+        setResumeData(res);
+        setResumeUploadNote(`✓ Audited "${file.name}" successfully! Score and recommendations updated.`);
       }
+    } catch (uploadErr) {
+      setResumeUploadNote(
+        uploadErr?.response?.data?.message || `Failed to audit "${file.name}" on backend.`
+      );
     } finally {
       setUploadingResume(false);
     }
@@ -333,20 +161,15 @@ export default function Jobs() {
 
     try {
       setSubmitting(true);
-      try {
-        await jobsApi.apply(selectedJob.id, {
-          resumeUrl: resumeUrl.trim(),
-          coverLetter: coverLetter.trim(),
-        });
-      } catch (apiErr) {
-        console.warn("Application API fallback:", apiErr);
-      }
+      const saved = await jobsApi.apply(selectedJob.id, {
+        resumeUrl: resumeUrl.trim(),
+        coverLetter: coverLetter.trim(),
+      });
 
-      // Optimistic application record
-      const newApp = {
+      const newApp = saved || {
         id: Date.now(),
         jobId: selectedJob.id,
-        studentId: user?.id || 1,
+        studentId: user?.id,
         status: "APPLIED",
         appliedDate: new Date().toISOString(),
         comments: "Application submitted for recruiter review.",
@@ -359,6 +182,8 @@ export default function Jobs() {
         setSelectedJob(null);
         setApplySuccess(false);
       }, 1600);
+    } catch (apiErr) {
+      setApplyError(apiErr?.response?.data?.message || "Failed to submit job application.");
     } finally {
       setSubmitting(false);
     }
@@ -398,48 +223,48 @@ export default function Jobs() {
     return app.status?.toUpperCase() === appStatusFilter;
   });
 
-  const overallScoreValue = resumeData?.overallScore ?? resumeData?.score ?? 82;
+  const overallScoreValue = resumeData?.overallScore ?? resumeData?.score ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#0c0f0a] text-[#e0e4dc] pb-16">
-      {/* HERO SECTION */}
-      <div className="relative overflow-hidden border-b border-white/10 bg-[#121610] py-10 px-6 sm:px-10">
-        <div className="absolute -right-12 -top-12 opacity-10 pointer-events-none select-none">
+    <div className="min-h-screen bg-[#F4F5F8] text-[#0A0E1A] pb-16">
+      {/* HERO / TOP BAR */}
+      <div className="relative overflow-hidden border-b border-gray-200 bg-white py-8 px-4 sm:px-6 lg:px-8">
+        <div className="absolute -right-12 -top-12 opacity-[0.04] pointer-events-none select-none text-[#0A0E1A]">
           <KnightCrest className="w-80 h-80" glow={false} />
         </div>
 
         <div className="max-w-6xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#c5ff55]/20 bg-[#c5ff55]/10 px-3 py-1 text-xs font-bold text-[#c5ff55] mb-3">
-                <Briefcase size={14} className="text-[#c5ff55]" />
-                Campus Placement & Careers
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-1 text-xs font-bold text-[#B91C1C] mb-3">
+                <Briefcase size={14} className="text-[#E5322D]" />
+                Campus Placement &amp; Careers
               </div>
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white uppercase">
-                Career Opportunities & Drives<span className="text-[#c5ff55]">.</span>
+              <h1 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0E1A]">
+                Career Opportunities &amp; Drives
               </h1>
-              <p className="mt-2 text-sm text-[#aab1a1] max-w-xl">
+              <p className="mt-1.5 text-sm text-[#5A6478] max-w-xl leading-relaxed">
                 Direct recruitment pipelines, internships, full-time engineering drives,
                 algorithmic readiness metrics, and real-time ATS resume audits.
               </p>
             </div>
 
             {/* Quick Stats Banner */}
-            <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-[#181c16] p-4 shadow-sm">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#c5ff55] text-[#14170f]">
-                <Building2 size={24} />
+            <div className="flex items-center gap-4 rounded-2xl border border-gray-200 bg-[#F8FAFC] p-4 shadow-xs shrink-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
+                <Building2 size={22} />
               </div>
               <div>
-                <p className="text-2xl font-black text-white">{jobs.length}</p>
-                <p className="text-xs font-semibold text-[#788071] uppercase tracking-wider">
+                <p className="text-2xl font-extrabold font-mono text-[#0A0E1A] leading-none">{jobs.length}</p>
+                <p className="text-[11px] font-semibold text-[#5A6478] uppercase tracking-wider mt-1">
                   Open Roles
                 </p>
               </div>
 
               {isAuthenticated && applications.length > 0 && (
-                <div className="border-l border-white/10 pl-4 ml-2">
-                  <p className="text-2xl font-black text-[#c5ff55]">{applications.length}</p>
-                  <p className="text-xs font-semibold text-[#788071] uppercase tracking-wider">
+                <div className="border-l border-gray-200 pl-4 ml-1">
+                  <p className="text-2xl font-extrabold font-mono text-[#059669] leading-none">{applications.length}</p>
+                  <p className="text-[11px] font-semibold text-[#5A6478] uppercase tracking-wider mt-1">
                     My Apps
                   </p>
                 </div>
@@ -448,14 +273,14 @@ export default function Jobs() {
           </div>
 
           {/* TABS HEADER */}
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2 bg-white/5 border border-white/10 p-1 rounded-xl w-full sm:w-auto">
+          <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#F4F5F8] border border-gray-200 p-1 rounded-xl w-full sm:w-auto">
               <button
                 onClick={() => setActiveTab("openings")}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                   activeTab === "openings"
-                    ? "bg-[#c5ff55] text-[#14170f] font-black shadow-md shadow-[#c5ff55]/20"
-                    : "text-[#aab1a1] hover:text-white"
+                    ? "bg-[#E5322D] text-white shadow-xs"
+                    : "text-[#5A6478] hover:text-[#0A0E1A] hover:bg-white"
                 }`}
               >
                 All Openings ({jobs.length})
@@ -463,10 +288,10 @@ export default function Jobs() {
               {isAuthenticated && (
                 <button
                   onClick={() => setActiveTab("applications")}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                     activeTab === "applications"
-                      ? "bg-[#c5ff55] text-[#14170f] font-black shadow-md shadow-[#c5ff55]/20"
-                      : "text-[#aab1a1] hover:text-white"
+                      ? "bg-[#E5322D] text-white shadow-xs"
+                      : "text-[#5A6478] hover:text-[#0A0E1A] hover:bg-white"
                   }`}
                 >
                   My Applications ({applications.length})
@@ -477,10 +302,10 @@ export default function Jobs() {
                   setActiveTab("readiness");
                   loadReadiness();
                 }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                   activeTab === "readiness"
-                    ? "bg-[#c5ff55] text-[#14170f] font-black shadow-md shadow-[#c5ff55]/20"
-                    : "text-[#aab1a1] hover:text-white"
+                    ? "bg-[#E5322D] text-white shadow-xs"
+                    : "text-[#5A6478] hover:text-[#0A0E1A] hover:bg-white"
                 }`}
               >
                 Placement Readiness
@@ -490,13 +315,13 @@ export default function Jobs() {
                   setActiveTab("resume");
                   loadResumeStrength();
                 }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                   activeTab === "resume"
-                    ? "bg-[#c5ff55] text-[#14170f] font-black shadow-md shadow-[#c5ff55]/20"
-                    : "text-[#aab1a1] hover:text-white"
+                    ? "bg-[#E5322D] text-white shadow-xs"
+                    : "text-[#5A6478] hover:text-[#0A0E1A] hover:bg-white"
                 }`}
               >
-                Resume Strength & Audit
+                Resume Strength &amp; Audit
               </button>
             </div>
 
@@ -504,14 +329,14 @@ export default function Jobs() {
               <div className="relative w-full sm:w-80">
                 <Search
                   size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788071]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A6478]"
                 />
                 <input
                   type="text"
                   placeholder="Search role, company, or skills..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-xs font-medium rounded-xl border border-white/10 bg-[#161a14] text-white placeholder-[#788071] focus:outline-none focus:border-[#c5ff55]/60"
+                  className="w-full pl-9 pr-4 py-2 text-xs font-medium rounded-xl border border-gray-200 bg-white text-[#0A0E1A] placeholder-[#5A6478] focus:outline-none focus:border-[#E5322D] focus:ring-2 focus:ring-[#E5322D]/15"
                 />
               </div>
             )}
@@ -520,17 +345,17 @@ export default function Jobs() {
           {/* Quick Filters for Openings */}
           {activeTab === "openings" && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-[#788071] uppercase tracking-wider mr-1">
+              <span className="text-[11px] font-bold text-[#5A6478] uppercase tracking-wider mr-1">
                 Filter:
               </span>
               {["ALL", "Full-time", "Internship", "Remote"].map((f) => (
                 <button
                   key={f}
                   onClick={() => setTypeFilter(f)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition border ${
                     typeFilter === f
-                      ? "bg-[#c5ff55]/20 text-[#c5ff55] border border-[#c5ff55]/40"
-                      : "bg-white/5 border border-white/10 text-[#aab1a1] hover:text-white"
+                      ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                      : "bg-white border-gray-200 text-[#5A6478] hover:text-[#0A0E1A] hover:border-gray-300"
                   }`}
                 >
                   {f === "ALL" ? "All Types" : f}
@@ -542,21 +367,21 @@ export default function Jobs() {
       </div>
 
       {/* CONTENT LIST */}
-      <div className="max-w-6xl mx-auto px-6 sm:px-10 mt-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#c5ff55] border-t-transparent" />
-            <p className="text-sm font-semibold text-[#aab1a1]">
+            <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#E5322D] border-t-transparent" />
+            <p className="text-sm font-semibold text-[#5A6478]">
               Loading verified opportunities...
             </p>
           </div>
         ) : error ? (
-          <div className="rounded-2xl border border-red-500/30 bg-red-950/20 p-6 text-center">
-            <AlertCircle className="mx-auto h-8 w-8 text-red-400 mb-2" />
-            <p className="text-sm font-bold text-red-300">{error}</p>
+          <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-6 text-center">
+            <AlertCircle className="mx-auto h-8 w-8 text-[#E5322D] mb-2" />
+            <p className="text-sm font-bold text-[#991B1B]">{error}</p>
             <button
               onClick={loadJobsData}
-              className="mt-4 px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 transition"
+              className="mt-4 px-4 py-2 text-xs font-bold text-white bg-[#E5322D] rounded-xl hover:bg-[#D32F2F] transition"
             >
               Retry
             </button>
@@ -564,17 +389,17 @@ export default function Jobs() {
         ) : activeTab === "readiness" ? (
           /* ==================== READINESS TAB ==================== */
           <div className="space-y-8">
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-sm">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-6">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-3 py-1 text-xs font-bold text-[#c5ff55] mb-2">
-                    <Target size={14} />
-                    Algorithmic Mastery & ATS Match
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] px-3 py-1 text-xs font-bold text-[#B91C1C] mb-2">
+                    <Target size={14} className="text-[#E5322D]" />
+                    Algorithmic Mastery &amp; ATS Match
                   </span>
-                  <h3 className="text-xl font-black text-white">
+                  <h3 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                     Engineering Topic Readiness
                   </h3>
-                  <p className="text-xs text-[#aab1a1] mt-1">
+                  <p className="text-xs text-[#5A6478] mt-1">
                     Calculated in real-time from your accepted contest submissions, accuracy rates, and rating.
                   </p>
                 </div>
@@ -582,15 +407,15 @@ export default function Jobs() {
                 <button
                   onClick={() => loadReadiness(true)}
                   disabled={loadingReadiness}
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 transition shadow-sm"
+                  className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 hover:border-gray-300 transition shadow-xs"
                 >
-                  <RefreshCw size={14} className={loadingReadiness ? "animate-spin" : ""} />
+                  <RefreshCw size={14} className={loadingReadiness ? "animate-spin text-[#E5322D]" : "text-[#5A6478]"} />
                   Re-evaluate Readiness
                 </button>
               </div>
 
               {loadingReadiness ? (
-                <div className="py-12 text-center text-xs text-[#aab1a1]">
+                <div className="py-12 text-center text-xs text-[#5A6478]">
                   Evaluating coding performance against tech company benchmarks...
                 </div>
               ) : (
@@ -598,11 +423,11 @@ export default function Jobs() {
                   {/* Topics Column */}
                   <div>
                     <div className="flex items-center justify-between mb-4">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071]">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478]">
                         Core Technical Domains
                       </h4>
-                      <span className="text-[11px] font-bold text-[#c5ff55]">
-                        Target: ≥ 70%
+                      <span className="text-[11px] font-bold text-[#059669]">
+                        Target: &ge; 70%
                       </span>
                     </div>
 
@@ -614,45 +439,45 @@ export default function Jobs() {
                         return (
                           <div
                             key={topic.name}
-                            className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-[#c5ff55]/40"
+                            className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 transition hover:border-gray-300"
                           >
                             <div className="flex items-center justify-between text-xs font-bold">
-                              <span className="text-white flex items-center gap-1.5">
-                                <Cpu size={14} className="text-[#c5ff55]" />
+                              <span className="text-[#0A0E1A] flex items-center gap-1.5">
+                                <Cpu size={14} className="text-[#E5322D]" />
                                 {topic.name}
                               </span>
-                              <span className="text-[#c5ff55] font-mono font-black">
+                              <span className={`font-mono font-bold ${isHigh ? "text-[#059669]" : isMed ? "text-[#D97706]" : "text-[#E5322D]"}`}>
                                 {topic.mastery}%
                               </span>
                             </div>
 
-                            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-gray-200">
                               <div
                                 className={`h-full rounded-full transition-all duration-700 ${
                                   isHigh
-                                    ? "bg-[#c5ff55]"
+                                    ? "bg-[#059669]"
                                     : isMed
-                                    ? "bg-amber-400"
-                                    : "bg-rose-500"
+                                    ? "bg-[#D97706]"
+                                    : "bg-[#E5322D]"
                                 }`}
                                 style={{ width: `${topic.mastery}%` }}
                               />
                             </div>
 
                             <div className="mt-2 flex items-center justify-between text-[11px]">
-                              <span className="text-[#788071]">
+                              <span className="text-[#5A6478]">
                                 Priority:{" "}
-                                <strong className="text-[#aab1a1]">
+                                <strong className="text-[#0A0E1A]">
                                   {topic.importance}
                                 </strong>
                               </span>
                               <span
                                 className={`font-bold ${
                                   isHigh
-                                    ? "text-[#c5ff55]"
+                                    ? "text-[#059669]"
                                     : isMed
-                                    ? "text-amber-400"
-                                    : "text-rose-400"
+                                    ? "text-[#D97706]"
+                                    : "text-[#E5322D]"
                                 }`}
                               >
                                 {isHigh ? "Interview Ready" : isMed ? "Solid Foundation" : "Needs Focus"}
@@ -666,32 +491,32 @@ export default function Jobs() {
 
                   {/* Target Company Alignment Column */}
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-4">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-4">
                       Target Tech Company Alignment
                     </h4>
                     <div className="space-y-4">
                       {readinessData?.companies?.map((comp) => (
                         <div
                           key={comp.name}
-                          className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 shadow-sm transition hover:border-[#c5ff55]/30 hover:bg-white/[0.05]"
+                          className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs transition hover:border-[#E5322D]/50"
                         >
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2.5">
-                              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#c5ff55]/10 text-[#c5ff55] font-black text-sm border border-[#c5ff55]/20">
+                              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#E5322D] font-extrabold text-sm border border-[#FECACA]">
                                 {comp.name.charAt(0)}
                               </div>
-                              <h5 className="font-bold text-white text-sm">
+                              <h5 className="font-bold text-[#0A0E1A] text-sm">
                                 {comp.name}
                               </h5>
                             </div>
 
                             <span
-                              className={`rounded-full px-3 py-1 text-xs font-black ${
+                              className={`rounded-full px-3 py-1 text-xs font-bold font-mono border ${
                                 comp.match >= 80
-                                  ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
+                                  ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                                   : comp.match >= 65
-                                  ? "bg-amber-400/15 text-amber-300 border border-amber-400/30"
-                                  : "bg-white/10 text-white/70"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : "bg-gray-100 text-[#5A6478] border-gray-200"
                               }`}
                             >
                               {comp.match}% Match
@@ -699,16 +524,16 @@ export default function Jobs() {
                           </div>
 
                           <div className="mt-3">
-                            <p className="text-[11px] font-semibold text-[#788071] mb-1.5">
+                            <p className="text-[11px] font-semibold text-[#5A6478] mb-1.5">
                               Required Technical Domains:
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               {comp.requiredTopics?.map((req) => (
                                 <span
                                   key={req}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-white/5 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#aab1a1]"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#F8FAFC] border border-gray-200 px-2.5 py-1 text-[11px] font-semibold text-[#0A0E1A]"
                                 >
-                                  <Check size={11} className="text-[#c5ff55]" />
+                                  <Check size={11} className="text-[#059669]" />
                                   {req}
                                 </span>
                               ))}
@@ -719,18 +544,18 @@ export default function Jobs() {
                     </div>
 
                     {/* Pro Tip Card */}
-                    <div className="mt-6 rounded-2xl border border-[#c5ff55]/30 bg-[#121610] p-5 text-white">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#c5ff55]">
+                    <div className="mt-6 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-5 text-[#065F46]">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#059669]">
                         <Sparkles size={16} />
                         Knightzone Placement Advantage
                       </div>
-                      <p className="mt-2 text-xs text-[#aab1a1] leading-relaxed">
+                      <p className="mt-2 text-xs text-[#065F46]/90 leading-relaxed">
                         Top algorithmic duelists (&gt;1400 rating) receive direct fast-track interview
                         referrals and bypass automated ATS screening filters with partner tech firms.
                       </p>
                       <button
                         onClick={() => navigate("/problems")}
-                        className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#c5ff55] hover:underline"
+                        className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#059669] hover:underline"
                       >
                         Practice target topics in Problem Set <ArrowRight size={13} />
                       </button>
@@ -743,49 +568,49 @@ export default function Jobs() {
         ) : activeTab === "resume" ? (
           /* ==================== RESUME AUDIT TAB ==================== */
           <div className="space-y-8">
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-sm">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-white/10 pb-6">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-gray-200 pb-6">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-3 py-1 text-xs font-bold text-[#c5ff55] mb-2">
-                    <FileCheck size={14} />
-                    Automated ATS & Coding Audit
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold text-[#065F46] mb-2">
+                    <FileCheck size={14} className="text-[#059669]" />
+                    Automated ATS &amp; Coding Audit
                   </span>
-                  <h3 className="text-xl font-black text-white">
+                  <h3 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                     Knight Resume Strength Score
                   </h3>
-                  <p className="text-xs text-[#aab1a1] mt-1">
+                  <p className="text-xs text-[#5A6478] mt-1">
                     Continuous evaluation combining verified competitive programming statistics, ATS formatting, and impact metrics.
                   </p>
                 </div>
 
                 {/* Score Dial */}
-                <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/40 px-6 py-4 text-white shadow-sm">
+                <div className="flex items-center gap-4 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] px-6 py-4 text-[#065F46] shadow-xs shrink-0">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#788071]">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#059669]">
                       Overall ATS Score
                     </p>
-                    <p className="text-3xl font-black text-white">
-                      {overallScoreValue} <span className="text-sm font-normal text-[#aab1a1]">/ 100</span>
+                    <p className="text-3xl font-extrabold font-mono text-[#0A0E1A]">
+                      {overallScoreValue} <span className="text-sm font-normal text-[#5A6478]">/ 100</span>
                     </p>
-                    <p className="text-[11px] font-bold text-[#c5ff55]">
+                    <p className="text-[11px] font-bold text-[#059669]">
                       {resumeData?.verdict || "Top Candidate"}
                     </p>
                   </div>
-                  <Award size={36} className="text-[#c5ff55]" />
+                  <Award size={36} className="text-[#059669]" />
                 </div>
               </div>
 
               {/* Upload Dropzone */}
-              <div className="mt-6 rounded-2xl border-2 border-dashed border-white/20 bg-black/30 p-6 text-center">
-                <UploadCloud size={32} className="mx-auto text-[#c5ff55] mb-2" />
-                <h4 className="text-sm font-bold text-white">
+              <div className="mt-6 rounded-2xl border-2 border-dashed border-slate-300 hover:border-[#E5322D] bg-slate-50/70 p-8 text-center transition">
+                <UploadCloud size={32} className="mx-auto text-[#E5322D] mb-2" />
+                <h4 className="text-sm font-bold text-[#0A0E1A]">
                   Upload Resume for Instant ATS Evaluation
                 </h4>
-                <p className="text-xs text-[#aab1a1] mt-1 max-w-md mx-auto">
+                <p className="text-xs text-[#5A6478] mt-1 max-w-md mx-auto">
                   Upload your updated resume (PDF, DOCX, or TXT). We scan for contact links, action verbs, quantified metrics, and CS fundamentals.
                 </p>
 
-                <label className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] cursor-pointer shadow-lg shadow-[#c5ff55]/20 transition">
+                <label className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] cursor-pointer shadow-xs transition">
                   <UploadCloud size={14} />
                   {uploadingResume ? "Auditing Resume..." : "Select Resume File"}
                   <input
@@ -798,7 +623,7 @@ export default function Jobs() {
                 </label>
 
                 {resumeUploadNote && (
-                  <p className="mt-3 text-xs font-bold text-[#c5ff55] bg-[#c5ff55]/10 py-1.5 px-3 rounded-lg inline-block border border-[#c5ff55]/30">
+                  <p className="mt-3 text-xs font-semibold text-[#065F46] bg-[#ECFDF5] py-1.5 px-3 rounded-lg inline-block border border-[#A7F3D0]">
                     {resumeUploadNote}
                   </p>
                 )}
@@ -807,7 +632,7 @@ export default function Jobs() {
               {/* ATS Hard Checks Matrix */}
               {resumeData?.hardChecks && resumeData.hardChecks.length > 0 && (
                 <div className="mt-8">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-3">
                     ATS Compliance Matrix
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -818,23 +643,23 @@ export default function Jobs() {
                       return (
                         <div
                           key={i}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 shadow-sm"
+                          className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3.5"
                         >
                           <div className="flex items-center justify-between text-xs font-bold">
-                            <span className="text-white">{chk.rule}</span>
+                            <span className="text-[#0A0E1A]">{chk.rule}</span>
                             <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase border ${
                                 isPass
-                                  ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
+                                  ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                                   : isWarn
-                                  ? "bg-amber-400/15 text-amber-300 border border-amber-400/30"
-                                  : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
                               }`}
                             >
                               {chk.status}
                             </span>
                           </div>
-                          <p className="mt-1.5 text-[11px] text-[#aab1a1] leading-relaxed">
+                          <p className="mt-1.5 text-[11px] text-[#5A6478] leading-relaxed">
                             {chk.feedback}
                           </p>
                         </div>
@@ -847,28 +672,28 @@ export default function Jobs() {
               {/* Breakdown & Priority Actions */}
               <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-3">
                     Evaluation Category Breakdown
                   </h4>
                   <div className="space-y-3">
                     {(resumeData?.breakdown || []).map((cat) => (
                       <div
                         key={cat.category}
-                        className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 shadow-sm"
+                        className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3.5"
                       >
                         <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-white">{cat.category}</span>
-                          <span className="text-[#c5ff55] font-mono font-black">
+                          <span className="text-[#0A0E1A]">{cat.category}</span>
+                          <span className="text-[#059669] font-mono font-bold">
                             {cat.score} / 100
                           </span>
                         </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
                           <div
-                            className="h-full rounded-full bg-[#c5ff55]"
+                            className="h-full rounded-full bg-[#059669]"
                             style={{ width: `${Math.min(100, cat.score)}%` }}
                           />
                         </div>
-                        <p className="mt-1.5 text-[11px] text-[#aab1a1]">
+                        <p className="mt-1.5 text-[11px] text-[#5A6478]">
                           {cat.feedback || cat.suggestion}
                         </p>
                       </div>
@@ -877,16 +702,16 @@ export default function Jobs() {
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-3">
                     Priority Recruitment Actions
                   </h4>
                   <div className="space-y-2.5">
                     {(resumeData?.priorityActions || []).map((act, i) => (
                       <div
                         key={i}
-                        className="flex items-start gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200"
+                        className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
                       >
-                        <CheckCircle2 size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                        <CheckCircle2 size={16} className="text-amber-600 shrink-0 mt-0.5" />
                         <span className="leading-relaxed">{act}</span>
                       </div>
                     ))}
@@ -898,10 +723,10 @@ export default function Jobs() {
         ) : activeTab === "openings" ? (
           /* ==================== OPENINGS TAB ==================== */
           filteredJobs.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-              <Briefcase className="mx-auto h-12 w-12 text-[#788071] mb-3" />
-              <h3 className="text-base font-bold text-white">No Openings Found</h3>
-              <p className="text-xs text-[#aab1a1] mt-1">
+            <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-12 text-center">
+              <Briefcase className="mx-auto h-12 w-12 text-[#5A6478] mb-3" />
+              <h3 className="text-base font-bold text-[#0A0E1A]">No Openings Found</h3>
+              <p className="text-xs text-[#5A6478] mt-1">
                 {searchQuery || typeFilter !== "ALL"
                   ? "Try adjusting your search query or filters."
                   : "New hiring drives will be published soon by partner tech companies."}
@@ -916,52 +741,46 @@ export default function Jobs() {
                 return (
                   <div
                     key={job.id}
-                    className="group relative flex flex-col justify-between rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-sm transition hover:shadow-lg hover:shadow-[#c5ff55]/5 hover:border-[#c5ff55]/40"
+                    className="group relative flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-6 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:border-[#E5322D]/60"
                   >
                     <div>
                       {/* Company & Location Badges */}
                       <div className="flex items-center justify-between gap-2 mb-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c5ff55] bg-white/5 border border-white/10 px-3 py-1 rounded-lg">
-                          <Building2 size={13} />
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A0E1A] bg-[#F8FAFC] border border-gray-200 px-3 py-1 rounded-lg">
+                          <Building2 size={13} className="text-[#E5322D]" />
                           {job.companyName || "Tech Enterprise"}
                         </span>
 
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#788071]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5A6478]">
                           <MapPin size={12} />
                           {job.location || "Remote / On-site"}
                         </span>
                       </div>
 
-                      <h3
-                        className={`text-lg font-black transition ${
-                          isNight
-                            ? "text-white group-hover:text-[#c5ff55]"
-                            : "text-slate-900 group-hover:text-emerald-700"
-                        }`}
-                      >
+                      <h3 className="font-heading text-lg font-extrabold text-[#0A0E1A] group-hover:text-[#E5322D] transition">
                         {job.title}
                       </h3>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 text-xs font-black text-[#c5ff55] bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-2.5 py-0.5 rounded-md">
-                          <DollarSign size={12} />
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold font-mono text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 rounded-md">
+                          <DollarSign size={12} className="text-[#059669]" />
                           {compensation}
                         </span>
 
                         {job.employmentType && (
-                          <span className="text-[11px] font-semibold text-[#aab1a1] bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
+                          <span className="text-[11px] font-semibold text-[#5A6478] bg-[#F4F5F8] border border-gray-200 px-2 py-0.5 rounded-md">
                             {job.employmentType}
                           </span>
                         )}
 
                         {job.requiredRating && (
-                          <span className="text-[11px] font-bold text-amber-300 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-md">
+                          <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-mono">
                             ★ {job.requiredRating}+ Rating
                           </span>
                         )}
                       </div>
 
-                      <p className="mt-3 text-xs text-[#aab1a1] line-clamp-3 leading-relaxed">
+                      <p className="mt-3 text-xs text-[#5A6478] line-clamp-3 leading-relaxed">
                         {job.description ||
                           "Seeking ambitious problem solvers with strong foundations in data structures, algorithms, and modular design."}
                       </p>
@@ -972,7 +791,7 @@ export default function Jobs() {
                           {job.skills.map((skill) => (
                             <span
                               key={skill}
-                              className="rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[10px] font-semibold text-[#aab1a1]"
+                              className="rounded-md bg-[#F8FAFC] border border-gray-200 px-2 py-0.5 text-[10px] font-semibold text-[#5A6478]"
                             >
                               {skill}
                             </span>
@@ -982,8 +801,8 @@ export default function Jobs() {
                     </div>
 
                     {/* Footer Actions */}
-                    <div className="mt-6 pt-4 border-t border-white/10 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-xs text-[#788071]">
+                    <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs text-[#5A6478]">
                         <Clock size={13} />
                         <span>
                           {job.deadline
@@ -995,21 +814,21 @@ export default function Jobs() {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => setViewingJob(job)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 transition"
+                          className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition"
                         >
                           <Eye size={13} />
                           Details
                         </button>
 
                         {applied ? (
-                          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-1.5 text-xs font-bold text-emerald-400">
-                            <CheckCircle2 size={14} />
+                          <span className="inline-flex items-center gap-1 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] px-3.5 py-1.5 text-xs font-bold text-[#065F46]">
+                            <CheckCircle2 size={14} className="text-[#059669]" />
                             Applied
                           </span>
                         ) : (
                           <button
                             onClick={() => handleOpenApplyModal(job)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black text-[#14170f] uppercase hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-bold text-white hover:bg-[#D32F2F] transition shadow-xs"
                           >
                             Apply Now
                             <ArrowRight size={13} />
@@ -1025,26 +844,26 @@ export default function Jobs() {
         ) : (
           /* ==================== MY APPLICATIONS TAB ==================== */
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-4">
               <div>
-                <h3 className="text-lg font-black text-white">
-                  Submitted Applications & Status
+                <h3 className="font-heading text-lg font-extrabold text-[#0A0E1A]">
+                  Submitted Applications &amp; Status
                 </h3>
-                <p className="text-xs text-[#aab1a1] mt-0.5">
+                <p className="text-xs text-[#5A6478] mt-0.5">
                   Track recruiter evaluations, shortlists, and interview milestones.
                 </p>
               </div>
 
               {/* Status filter */}
-              <div className="flex flex-wrap gap-1.5 bg-white/5 border border-white/10 p-1 rounded-xl">
+              <div className="flex flex-wrap gap-1.5 bg-white border border-gray-200 p-1 rounded-xl">
                 {["ALL", "APPLIED", "SHORTLISTED", "SELECTED", "REJECTED"].map((st) => (
                   <button
                     key={st}
                     onClick={() => setAppStatusFilter(st)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
                       appStatusFilter === st
-                        ? "bg-[#c5ff55] text-[#14170f] font-black"
-                        : "text-[#aab1a1] hover:text-white"
+                        ? "bg-[#E5322D] text-white"
+                        : "text-[#5A6478] hover:text-[#0A0E1A] hover:bg-gray-50"
                     }`}
                   >
                     {st}
@@ -1054,14 +873,14 @@ export default function Jobs() {
             </div>
 
             {filteredApplications.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
+              <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-12 text-center">
                 <TrophyIllustration className="mx-auto h-20 w-20 mb-3" />
-                <h3 className="text-base font-bold text-white">
+                <h3 className="text-base font-bold text-[#0A0E1A]">
                   {applications.length === 0
                     ? "No Applications Submitted Yet"
                     : "No Applications Match Filter"}
                 </h3>
-                <p className="text-xs text-[#aab1a1] mt-1 mb-4">
+                <p className="text-xs text-[#5A6478] mt-1 mb-4">
                   Browse verified drives and apply directly with your Knight profile.
                 </p>
                 <button
@@ -1069,13 +888,13 @@ export default function Jobs() {
                     setActiveTab("openings");
                     setAppStatusFilter("ALL");
                   }}
-                  className="px-4 py-2 text-xs font-black text-[#14170f] uppercase bg-[#c5ff55] rounded-xl hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#E5322D] rounded-xl hover:bg-[#D32F2F] transition shadow-xs"
                 >
                   Browse Openings
                 </button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {filteredApplications.map((app) => {
                   const job = jobs.find((j) => j.id === app.jobId);
                   const status = (app.status || "APPLIED").toUpperCase();
@@ -1083,17 +902,17 @@ export default function Jobs() {
                   return (
                     <div
                       key={app.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#161a14] p-5 shadow-sm transition hover:border-white/20"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition hover:border-gray-300"
                     >
                       <div className="flex items-center gap-4">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#c5ff55]/10 border border-[#c5ff55]/20 text-[#c5ff55] font-black text-sm">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
                           <Briefcase size={20} />
                         </div>
                         <div>
-                          <h4 className="text-sm font-bold text-white">
+                          <h4 className="text-sm font-bold text-[#0A0E1A]">
                             {job?.title || `Position #${app.jobId}`}
                           </h4>
-                          <p className="text-xs font-semibold text-[#788071] mt-0.5">
+                          <p className="text-xs font-medium text-[#5A6478] mt-0.5">
                             {job?.companyName || "Hiring Partner"} • Applied on{" "}
                             {app.appliedDate
                               ? new Date(app.appliedDate).toLocaleDateString()
@@ -1102,23 +921,23 @@ export default function Jobs() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-3">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${
                             status === "SELECTED"
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                               : status === "SHORTLISTED"
-                              ? "bg-purple-500/15 text-purple-300 border border-purple-500/30"
+                              ? "bg-blue-50 text-blue-700 border-blue-200"
                               : status === "REJECTED"
-                              ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                              : "bg-amber-400/15 text-amber-300 border border-amber-400/30"
+                              ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
                           }`}
                         >
                           {status}
                         </span>
 
                         {app.comments && (
-                          <p className="text-xs text-[#aab1a1] italic max-w-xs truncate">
+                          <p className="text-xs text-[#5A6478] italic max-w-xs truncate">
                             &quot;{app.comments}&quot;
                           </p>
                         )}
@@ -1126,7 +945,7 @@ export default function Jobs() {
                         {job && (
                           <button
                             onClick={() => setViewingJob(job)}
-                            className="p-1.5 text-[#788071] hover:text-white transition"
+                            className="p-2 rounded-lg text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A] transition"
                             title="View Job Details"
                           >
                             <Eye size={16} />
@@ -1144,23 +963,23 @@ export default function Jobs() {
 
       {/* JOB DETAILS MODAL */}
       {viewingJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-white/10 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-[min(672px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-gray-200 pb-4">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c5ff55] bg-white/5 border border-white/10 px-3 py-1 rounded-lg mb-2">
-                  <Building2 size={13} />
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-3 py-1 rounded-lg mb-2">
+                  <Building2 size={13} className="text-[#E5322D]" />
                   {viewingJob.companyName}
                 </span>
-                <h3 className="text-xl font-black text-white">{viewingJob.title}</h3>
-                <p className="text-xs font-semibold text-[#788071] mt-1">
+                <h3 className="font-heading text-xl font-extrabold text-[#0A0E1A]">{viewingJob.title}</h3>
+                <p className="text-xs font-semibold text-[#5A6478] mt-1">
                   {viewingJob.location} • {viewingJob.employmentType || "Full-time"} • CTC:{" "}
                   {viewingJob.salary || viewingJob.salaryRange || "Competitive"}
                 </p>
               </div>
               <button
                 onClick={() => setViewingJob(null)}
-                className="rounded-xl p-2 text-[#788071] hover:bg-white/10 hover:text-white transition"
+                className="rounded-xl p-2 text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A] transition"
               >
                 <X size={18} />
               </button>
@@ -1168,31 +987,31 @@ export default function Jobs() {
 
             <div className="mt-5 space-y-5">
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
                   Role Overview
                 </h4>
-                <p className="text-xs text-[#aab1a1] leading-relaxed">
+                <p className="text-xs text-[#0A0E1A] leading-relaxed">
                   {viewingJob.description}
                 </p>
               </div>
 
               {viewingJob.requirements && (
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
                     Key Requirements
                   </h4>
-                  <p className="text-xs text-[#aab1a1] leading-relaxed">
+                  <p className="text-xs text-[#0A0E1A] leading-relaxed">
                     {viewingJob.requirements}
                   </p>
                 </div>
               )}
 
               {viewingJob.eligibilityCriteria && (
-                <div className="rounded-2xl border border-[#c5ff55]/20 bg-[#c5ff55]/5 p-4">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#c5ff55] mb-1">
-                    Eligibility & Criteria
+                <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#065F46] mb-1">
+                    Eligibility &amp; Criteria
                   </h4>
-                  <p className="text-xs text-[#e0e4dc] leading-relaxed">
+                  <p className="text-xs text-[#065F46] leading-relaxed">
                     {viewingJob.eligibilityCriteria}
                   </p>
                 </div>
@@ -1200,14 +1019,14 @@ export default function Jobs() {
 
               {viewingJob.skills && viewingJob.skills.length > 0 && (
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
                     Required Technical Skills
                   </h4>
                   <div className="flex flex-wrap gap-1.5">
                     {viewingJob.skills.map((skill) => (
                       <span
                         key={skill}
-                        className="rounded-lg bg-white/5 border border-white/10 px-3 py-1 text-xs font-semibold text-[#aab1a1]"
+                        className="rounded-lg bg-[#F8FAFC] border border-gray-200 px-3 py-1 text-xs font-semibold text-[#0A0E1A]"
                       >
                         {skill}
                       </span>
@@ -1217,17 +1036,17 @@ export default function Jobs() {
               )}
             </div>
 
-            <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-end gap-3">
+            <div className="mt-8 pt-4 border-t border-gray-200 flex items-center justify-end gap-3">
               <button
                 onClick={() => setViewingJob(null)}
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 transition"
+                className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition"
               >
                 Close
               </button>
 
               {isApplied(viewingJob.id) ? (
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-2 text-xs font-bold text-emerald-400">
-                  <CheckCircle2 size={14} />
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] px-4 py-2 text-xs font-bold text-[#065F46]">
+                  <CheckCircle2 size={14} className="text-[#059669]" />
                   Already Applied
                 </span>
               ) : (
@@ -1237,7 +1056,7 @@ export default function Jobs() {
                     setViewingJob(null);
                     handleOpenApplyModal(j);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-5 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-5 py-2 text-xs font-bold text-white hover:bg-[#D32F2F] transition shadow-xs"
                 >
                   Apply Now <ArrowRight size={14} />
                 </button>
@@ -1249,17 +1068,17 @@ export default function Jobs() {
 
       {/* APPLY MODAL */}
       {selectedJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-[min(512px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-2xl">
             {applySuccess ? (
               <div className="py-8 text-center">
-                <CheckCircle2 className="mx-auto h-16 w-16 text-[#c5ff55] mb-3 animate-bounce" />
-                <h3 className="text-xl font-black text-white">
+                <CheckCircle2 className="mx-auto h-14 w-14 text-[#059669] mb-3" />
+                <h3 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                   Application Sent!
                 </h3>
-                <p className="text-xs text-[#aab1a1] mt-1">
+                <p className="text-xs text-[#5A6478] mt-1">
                   Your profile and application have been submitted to{" "}
-                  <span className="font-bold text-[#c5ff55]">
+                  <span className="font-bold text-[#0A0E1A]">
                     {selectedJob.companyName}
                   </span>
                   . Good luck!
@@ -1269,27 +1088,39 @@ export default function Jobs() {
               <>
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#788071]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#5A6478]">
                       Applying for
                     </span>
-                    <h3 className="text-lg font-black text-white">
+                    <h3 className="font-heading text-lg font-extrabold text-[#0A0E1A]">
                       {selectedJob.title}
                     </h3>
-                    <p className="text-xs font-semibold text-[#aab1a1]">
+                    <p className="text-xs font-semibold text-[#5A6478]">
                       {selectedJob.companyName} • {selectedJob.salary || selectedJob.salaryRange || "Competitive"}
                     </p>
                   </div>
                   <button
                     onClick={() => setSelectedJob(null)}
-                    className="p-1 text-[#788071] hover:text-white"
+                    className="p-1.5 rounded-lg text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A]"
                   >
                     <X size={18} />
                   </button>
                 </div>
 
                 <form onSubmit={handleSubmitApplication} className="space-y-4">
+                  {applyError && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+                      <span>{applyError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setApplyError("")}
+                        className="font-bold hover:underline shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
                   <div>
-                    <label className="block text-xs font-bold text-white mb-1">
+                    <label className="block text-xs font-bold text-[#0A0E1A] mb-1">
                       Resume / Portfolio Link *
                     </label>
                     <input
@@ -1298,15 +1129,15 @@ export default function Jobs() {
                       placeholder="https://drive.google.com/... or https://github.com/..."
                       value={resumeUrl}
                       onChange={(e) => setResumeUrl(e.target.value)}
-                      className="w-full rounded-xl border border-white/20 bg-black/40 px-3.5 py-2 text-xs font-medium text-white focus:outline-none focus:border-[#c5ff55]"
+                      className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                     />
-                    <p className="text-[10px] text-[#788071] mt-1">
+                    <p className="text-[10px] text-[#5A6478] mt-1">
                       Hosted Google Drive, GitHub portfolio, or cloud PDF link.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-white mb-1">
+                    <label className="block text-xs font-bold text-[#0A0E1A] mb-1">
                       Cover Note to Hiring Manager
                     </label>
                     <textarea
@@ -1314,12 +1145,12 @@ export default function Jobs() {
                       placeholder="Explain why you are a great match for this role and mention your competitive coding achievements..."
                       value={coverLetter}
                       onChange={(e) => setCoverLetter(e.target.value)}
-                      className="w-full rounded-xl border border-white/20 bg-black/40 px-3.5 py-2 text-xs font-medium text-white focus:outline-none focus:border-[#c5ff55]"
+                      className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                     />
                   </div>
 
-                  <div className="rounded-xl border border-white/10 bg-black/30 p-3 text-[11px] text-[#aab1a1]">
-                    <span className="font-bold text-[#c5ff55]">Verified Knight Profile: </span>
+                  <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-[11px] text-[#065F46]">
+                    <span className="font-bold">Verified Knight Profile: </span>
                     Your verified rating ({user?.rating || 1200}) and contest completion stats will automatically accompany your application.
                   </div>
 
@@ -1328,14 +1159,14 @@ export default function Jobs() {
                       type="button"
                       disabled={submitting}
                       onClick={() => setSelectedJob(null)}
-                      className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 transition"
+                      className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={submitting || !resumeUrl.trim()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-5 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] disabled:opacity-50 shadow-md shadow-[#c5ff55]/20 transition"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-5 py-2 text-xs font-bold text-white hover:bg-[#D32F2F] disabled:opacity-50 shadow-xs transition"
                     >
                       <Send size={13} />
                       {submitting ? "Submitting..." : "Submit Application"}

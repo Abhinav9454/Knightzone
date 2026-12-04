@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   Code2,
@@ -21,49 +21,46 @@ import {
   GraduationCap,
   GitPullRequest,
   Bot,
-  LifeBuoy,
-  ArrowRightLeft,
+  LogOut,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 import { KnightLogo } from "./svg";
-import ThemeToggle from "./ThemeToggle";
 
-// Regular Candidate & Student Navigation
+// Regular Candidate & Student Navigation (Preserved Structure)
 const candidateNavigation = [
   {
     label: "OVERVIEW",
     items: [
-      { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
+      { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard, accent: "#DC2626" },
     ],
   },
   {
     label: "COMPETE",
     items: [
-      { name: "Problems", path: "/problems", icon: Code2 },
-      { name: "Contests", path: "/contests", icon: Trophy },
-      { name: "Arena", path: "/arena", icon: Gamepad2 },
-      { name: "Leaderboard", path: "/leaderboard", icon: Medal },
-      { name: "Inter-College", path: "/inter-college", icon: GraduationCap },
+      { name: "Problems", path: "/problems", icon: Code2, accent: "#2980B9" },
+      { name: "Contests", path: "/contests", icon: Trophy, accent: "#E67E22" },
+      { name: "Arena", path: "/arena", icon: Gamepad2, accent: "#DC2626" },
+      { name: "Leaderboard", path: "/leaderboard", icon: Medal, accent: "#27AE60" },
+      { name: "Inter-College", path: "/inter-college", icon: GraduationCap, accent: "#8E44AD" },
     ],
   },
   {
     label: "COMMUNITY & PRACTICE",
     items: [
-      { name: "AI & Live Chat", path: "/chat", icon: Bot },
-      { name: "Quizzes", path: "/quizzes", icon: HelpCircle },
-      { name: "Clubs & Guilds", path: "/clubs", icon: Users },
-      { name: "Contributions", path: "/contributions", icon: GitPullRequest },
+      { name: "AI & Live Chat", path: "/chat", icon: Bot, accent: "#1ABC9C" },
+      { name: "Quizzes", path: "/quizzes", icon: HelpCircle, accent: "#8E44AD" },
+      { name: "Clubs & Guilds", path: "/clubs", icon: Users, accent: "#2980B9" },
+      { name: "Contributions", path: "/contributions", icon: GitPullRequest, accent: "#2C3E50" },
     ],
   },
   {
     label: "CAREER & PREPARATION",
     items: [
-      { name: "Careers & Jobs", path: "/jobs", icon: Briefcase },
-      { name: "Mock Interviews", path: "/mock-interviews", icon: Video },
-      { name: "Resume Builder", path: "/resume-builder", icon: FileText },
-      { name: "ATS Resume Audit", path: "/resume-strength", icon: FileCheck },
-      { name: "Knight Profile", path: "/profile", icon: UserCheck },
+      { name: "Careers & Jobs", path: "/jobs", icon: Briefcase, accent: "#27AE60" },
+      { name: "Mock Interviews", path: "/mock-interviews", icon: Video, accent: "#9B59B6" },
+      { name: "Resume Builder", path: "/resume-builder", icon: FileText, accent: "#34495E" },
+      { name: "ATS Resume Audit", path: "/resume-strength", icon: FileCheck, accent: "#0F766E" },
+      { name: "Knight Profile", path: "/profile", icon: UserCheck, accent: "#2C3E50" },
     ],
   },
 ];
@@ -71,11 +68,8 @@ const candidateNavigation = [
 const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
   const [isHovered, setIsHovered] = useState(false);
   const { user, role, isAdmin, isAuthenticated, logout } = useAuth();
-  const { isNight } = useTheme();
   const location = useLocation();
-  const navigate = useNavigate();
 
-  // Unified Navigation: Always preserve standard platform pages, add Admin Console for administrators
   const navGroups = isAdmin
     ? [
         ...candidateNavigation,
@@ -87,13 +81,13 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
               path: "/admin",
               icon: ShieldAlert,
               isAdminOnly: true,
+              accent: "#DC2626",
             },
           ],
         },
       ]
     : candidateNavigation;
 
-  // Custom active matcher
   const isItemActive = (itemPath) => {
     const cur = location.pathname;
     if (itemPath === "/admin") {
@@ -112,41 +106,26 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
       {mobileOpen && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs transition-opacity lg:hidden"
+          className="fixed inset-0 z-50 bg-[#0A0E1A]/40 backdrop-blur-xs transition-opacity lg:hidden"
           aria-hidden="true"
         />
       )}
 
       {/* ==================== MOBILE SLIDE-OUT DRAWER (< lg) ==================== */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col transition-transform duration-300 ease-in-out lg:hidden ${
-          isNight
-            ? "border-r border-white/10 bg-[#121610] text-[#e0e4dc] shadow-2xl"
-            : "border-r border-slate-200 bg-white text-slate-800 shadow-2xl"
-        } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-[#E5E7EB] bg-white text-[#0A0E1A] shadow-2xl transition-transform duration-300 ease-in-out lg:hidden ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
       >
         {/* Mobile Brand Header */}
-        <div
-          className={`flex h-16 shrink-0 items-center justify-between border-b px-4 ${
-            isNight ? "border-white/10 bg-[#0e120c]" : "border-slate-200 bg-slate-50"
-          }`}
-        >
-          <Link
-            to="/"
-            onClick={onClose}
-            className="flex items-center gap-2.5"
-          >
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-4">
+          <Link to="/" onClick={onClose} className="flex items-center gap-2.5">
             <KnightLogo className="h-8 w-8" animated />
             <div>
-              <p className={`text-sm font-black tracking-[0.13em] ${isNight ? "text-white" : "text-slate-900"}`}>
-                KNIGHT
-                <span className={isNight ? "text-[#c5ff55]" : "text-emerald-600"}>
-                  ZONE
-                </span>
+              <p className="font-heading text-sm font-black tracking-tight text-[#0A0E1A]">
+                KNIGHT<span className="text-[#E5322D]">ZONE</span>
               </p>
-              <p className={`text-[9px] font-bold uppercase tracking-[0.19em] ${
-                isNight ? "text-[#95a390]" : "text-slate-500"
-              }`}>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5A6478]">
                 Think. Solve. Compete.
               </p>
             </div>
@@ -156,28 +135,22 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
             type="button"
             onClick={onClose}
             aria-label="Close navigation"
-            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
-              isNight
-                ? "border-white/10 text-[#c2cbbe] hover:bg-white/10 hover:text-white"
-                : "border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
+            className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#5A6478] transition hover:bg-[#F4F5F8] hover:text-[#0A0E1A]"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Mobile Navigation Links */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-3 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-3 no-scrollbar">
           <div className="space-y-4">
             {navGroups.map((group) => (
               <div key={group.label}>
                 <p
-                  className={`px-3 text-[10px] font-black font-mono uppercase tracking-[0.2em] whitespace-nowrap ${
+                  className={`px-3 text-[10px] font-mono font-bold uppercase tracking-[0.16em] whitespace-nowrap ${
                     group.label === "ADMINISTRATION"
-                      ? "text-purple-400 font-bold"
-                      : isNight
-                      ? "text-[#95a390]"
-                      : "text-slate-500"
+                      ? "text-[#E5322D]"
+                      : "text-[#64748B]"
                   }`}
                 >
                   {group.label}
@@ -194,55 +167,30 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
                         key={item.name}
                         to={item.path}
                         onClick={onClose}
-                        className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold transition-all duration-200 ${
+                        className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-150 ${
                           active
-                            ? isAdminItem
-                              ? "bg-purple-900/40 text-purple-300 border border-purple-500/40 shadow-sm shadow-purple-900/20 font-bold"
-                              : isNight
-                              ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30 shadow-sm shadow-[#c5ff55]/10 font-bold"
-                              : "bg-emerald-600 text-white border border-emerald-600 shadow-md shadow-emerald-500/20 font-bold"
-                            : isAdminItem
-                            ? isNight
-                              ? "text-purple-300/80 hover:bg-purple-500/10 hover:text-purple-200"
-                              : "text-purple-700 hover:bg-purple-50 hover:text-purple-900"
-                            : isNight
-                            ? "text-[#c2cbbe] hover:bg-white/10 hover:text-white"
-                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            ? "bg-[#FEF2F2] text-[#E5322D] border border-[#FECACA] shadow-2xs"
+                            : "text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A] border border-transparent"
                         }`}
                       >
-                        <Icon
-                          size={17}
-                          className={`shrink-0 ${
-                            active
-                              ? isAdminItem
-                                ? "text-purple-300"
-                                : isNight
-                                ? "text-[#c5ff55]"
-                                : "text-white"
-                              : isAdminItem
-                              ? isNight
-                                ? "text-purple-400"
-                                : "text-purple-600"
-                              : isNight
-                              ? "text-[#c2cbbe]"
-                              : "text-slate-500"
-                          }`}
-                        />
-                        <span className="flex-1">{item.name}</span>
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                          style={{
+                            backgroundColor: active ? "#E5322D" : `${item.accent}12`,
+                            color: active ? "#FFFFFF" : item.accent,
+                          }}
+                        >
+                          <Icon size={15} />
+                        </span>
+                        <span className="flex-1 truncate">{item.name}</span>
                         {isAdminItem && (
-                          <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                          <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
                             Admin
                           </span>
                         )}
                         <ChevronRight
                           size={14}
-                          className={
-                            active
-                              ? "opacity-80"
-                              : isNight
-                              ? "opacity-35 text-[#95a390]"
-                              : "opacity-40 text-slate-400"
-                          }
+                          className={active ? "text-[#E5322D]" : "text-[#94A3B8] opacity-60"}
                         />
                       </NavLink>
                     );
@@ -253,57 +201,23 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
           </div>
         </nav>
 
-        {/* Mobile Theme Toggle */}
-        <div
-          className={`border-t px-4 py-2.5 flex items-center justify-between ${
-            isNight ? "border-white/10 bg-black/30" : "border-slate-200 bg-slate-50"
-          }`}
-        >
-          <span className={`text-xs font-mono font-bold ${isNight ? "text-[#c2cbbe]" : "text-slate-600"}`}>
-            Day / Night Mode
-          </span>
-          <ThemeToggle showLabel />
-        </div>
-
         {/* Mobile User Profile / Sign In Footer */}
-        <div
-          className={`border-t p-3 ${
-            isNight ? "border-white/10 bg-[#0e120c]" : "border-slate-200 bg-slate-50"
-          }`}
-        >
+        <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] p-3">
           {isAuthenticated ? (
             <div className="space-y-2">
-              <div
-                className={`flex items-center gap-3 rounded-2xl border p-2.5 transition ${
-                  isNight
-                    ? "border-white/10 bg-white/5"
-                    : "border-slate-200 bg-white shadow-xs"
-                }`}
-              >
-                <div
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
-                    isAdmin
-                      ? "bg-purple-600 text-white"
-                      : isNight
-                      ? "bg-[#c5ff55] text-[#14170f]"
-                      : "bg-emerald-600 text-white"
-                  }`}
-                >
+              <div className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2.5 shadow-2xs">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E5322D] text-xs font-black text-white">
                   {(user?.name || user?.email || "U").charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className={`truncate text-xs font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
+                  <p className="truncate text-xs font-bold text-[#0A0E1A]">
                     {user?.name || user?.email?.split("@")[0]}
                   </p>
                   <span
-                    className={`inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md mt-0.5 ${
+                    className={`inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5 border ${
                       isAdmin
-                        ? isNight
-                          ? "bg-purple-900/40 text-purple-300 border border-purple-500/30"
-                          : "bg-purple-100 text-purple-700 border border-purple-200"
-                        : isNight
-                        ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
-                        : "bg-emerald-100 text-emerald-700 border border-emerald-200"
+                        ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                        : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                     }`}
                   >
                     {isAdmin ? <ShieldCheck size={10} /> : <UserCheck size={10} />}
@@ -318,8 +232,9 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
                   logout();
                   onClose();
                 }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 py-2 text-xs font-bold text-rose-400 transition hover:bg-rose-500/20"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] py-2 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEE2E2]"
               >
+                <LogOut size={14} />
                 Logout
               </button>
             </div>
@@ -327,11 +242,7 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
             <Link
               to="/login"
               onClick={onClose}
-              className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider shadow-md transition w-full ${
-                isNight
-                  ? "bg-[#c5ff55] text-[#14170f] hover:bg-[#d5ff83]"
-                  : "bg-emerald-600 text-white hover:bg-emerald-700"
-              }`}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#D32F2F] w-full"
             >
               <LogIn size={15} />
               Sign In to Battle
@@ -344,41 +255,30 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
       <aside
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
-        className={`fixed inset-y-0 left-0 z-40 hidden flex-col transition-all duration-300 ease-in-out lg:flex overflow-hidden ${
-          isNight
-            ? `border-r border-white/10 bg-[#11140f] text-[#e0e4dc] ${
-                isHovered ? "w-64 shadow-2xl bg-[#141812]" : "w-[72px] shadow-sm"
-              }`
-            : `border-r border-slate-200 bg-white text-slate-800 ${
-                isHovered ? "w-64 shadow-xl bg-white" : "w-[72px] shadow-sm"
-              }`
+        className={`fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-[#E5E7EB] bg-white text-[#0A0E1A] transition-all duration-200 ease-out lg:flex overflow-hidden ${
+          isHovered ? "w-64 shadow-xl" : "w-[72px] shadow-2xs"
         }`}
       >
         {/* Brand Header */}
         <Link
           to="/"
-          className={`flex h-[72px] shrink-0 items-center border-b transition-all duration-300 ${
-            isNight ? "border-white/10" : "border-slate-200"
-          } ${isHovered ? "gap-3 px-5" : "justify-center px-2"}`}
+          className={`flex h-16 shrink-0 items-center border-b border-[#E5E7EB] transition-all duration-200 ${
+            isHovered ? "gap-3 px-4" : "justify-center px-2"
+          }`}
         >
           <div className="shrink-0">
             <KnightLogo
-              className="h-9 w-9 transition-transform duration-300 hover:scale-105"
+              className="h-9 w-9 transition-transform duration-200 hover:scale-105"
               animated
             />
           </div>
 
           {isHovered && (
-            <div className="overflow-hidden whitespace-nowrap transition-opacity duration-300">
-              <p className={`text-[15px] font-black tracking-[0.13em] ${isNight ? "text-white" : "text-slate-900"}`}>
-                KNIGHT
-                <span className={isNight ? "text-[#c5ff55]" : "text-emerald-600"}>
-                  ZONE
-                </span>
+            <div className="overflow-hidden whitespace-nowrap">
+              <p className="font-heading text-base font-black tracking-tight text-[#0A0E1A]">
+                KNIGHT<span className="text-[#E5322D]">ZONE</span>
               </p>
-              <p className={`text-[9px] font-bold uppercase tracking-[0.19em] ${
-                isNight ? "text-[#95a390]" : "text-slate-500"
-              }`}>
+              <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[#5A6478]">
                 Think. Solve. Compete.
               </p>
             </div>
@@ -386,24 +286,22 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
         </Link>
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 no-scrollbar">
           <div className="space-y-4">
             {navGroups.map((group) => (
               <div key={group.label}>
                 {isHovered ? (
                   <p
-                    className={`px-3 text-[10px] font-black font-mono uppercase tracking-[0.2em] whitespace-nowrap ${
+                    className={`px-3 text-[10px] font-mono font-bold uppercase tracking-[0.16em] whitespace-nowrap ${
                       group.label === "ADMINISTRATION"
-                        ? "text-purple-400 font-bold"
-                        : isNight
-                        ? "text-[#95a390]"
-                        : "text-slate-500"
+                        ? "text-[#E5322D]"
+                        : "text-[#64748B]"
                     }`}
                   >
                     {group.label}
                   </p>
                 ) : (
-                  <div className={`mx-auto my-1.5 h-px w-8 ${isNight ? "bg-white/15" : "bg-slate-200"}`} />
+                  <div className="mx-auto my-1.5 h-px w-8 bg-[#E5E7EB]" />
                 )}
 
                 <div className="mt-1.5 space-y-1">
@@ -417,63 +315,34 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
                         key={item.name}
                         to={item.path}
                         title={!isHovered ? item.name : undefined}
-                        className={`flex items-center rounded-xl text-xs font-bold transition-all duration-200 ${
+                        className={`flex items-center rounded-xl text-xs font-semibold transition-all duration-150 ${
                           isHovered
-                            ? `gap-3 px-3 py-2.5 ${
+                            ? `gap-3 px-3 py-2 ${
                                 active
-                                  ? isAdminItem
-                                    ? "bg-purple-900/40 text-purple-300 border border-purple-500/40 shadow-sm shadow-purple-900/20 font-bold"
-                                    : isNight
-                                    ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30 shadow-sm shadow-[#c5ff55]/10 font-bold"
-                                    : "bg-emerald-600 text-white border border-emerald-600 shadow-md shadow-emerald-500/20 font-bold"
-                                  : isAdminItem
-                                  ? isNight
-                                    ? "text-purple-300/80 hover:bg-purple-500/10 hover:text-purple-200"
-                                    : "text-purple-700 hover:bg-purple-50 hover:text-purple-900"
-                                  : isNight
-                                  ? "text-[#c2cbbe] hover:bg-white/10 hover:text-white"
-                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                  ? "bg-[#FEF2F2] text-[#E5322D] border border-[#FECACA] shadow-2xs"
+                                  : "text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A] border border-transparent"
                               }`
                             : `h-11 w-11 justify-center mx-auto ${
                                 active
-                                  ? isAdminItem
-                                    ? "bg-purple-900/40 text-purple-300 border border-purple-500/40 shadow-sm shadow-purple-900/20 font-bold"
-                                    : isNight
-                                    ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30 shadow-sm shadow-[#c5ff55]/10 font-bold"
-                                    : "bg-emerald-600 text-white border border-emerald-600 shadow-md shadow-emerald-500/20 font-bold"
-                                  : isAdminItem
-                                  ? isNight
-                                    ? "text-purple-300/80 hover:bg-purple-500/10 hover:text-purple-200"
-                                    : "text-purple-700 hover:bg-purple-50 hover:text-purple-900"
-                                  : isNight
-                                  ? "text-[#c2cbbe] hover:bg-white/10 hover:text-white"
-                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                  ? "bg-[#FEF2F2] text-[#E5322D] border border-[#FECACA] shadow-2xs"
+                                  : "text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A] border border-transparent"
                               }`
                         }`}
                       >
-                        <Icon
-                          size={isHovered ? 17 : 19}
-                          className={`shrink-0 ${
-                            active
-                              ? isAdminItem
-                                ? "text-purple-300"
-                                : isNight
-                                ? "text-[#c5ff55]"
-                                : "text-white"
-                              : isAdminItem
-                              ? isNight
-                                ? "text-purple-400"
-                                : "text-purple-600"
-                              : isNight
-                              ? "text-[#c2cbbe]"
-                              : "text-slate-500"
-                          }`}
-                        />
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors"
+                          style={{
+                            backgroundColor: active ? "#E5322D" : `${item.accent}14`,
+                            color: active ? "#FFFFFF" : item.accent,
+                          }}
+                        >
+                          <Icon size={16} />
+                        </span>
                         {isHovered && (
                           <div className="flex-1 flex items-center justify-between min-w-0">
                             <span className="truncate">{item.name}</span>
                             {isAdminItem && (
-                              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 ml-1.5 shrink-0">
+                              <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] ml-1.5 shrink-0">
                                 Admin
                               </span>
                             )}
@@ -488,59 +357,28 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
           </div>
         </nav>
 
-        {/* Desktop Theme Toggle */}
-        <div
-          className={`border-t p-2 flex items-center justify-center ${
-            isNight ? "border-white/10" : "border-slate-200 bg-slate-50/60"
-          }`}
-        >
-          <ThemeToggle
-            showLabel={isHovered}
-            className={isHovered ? "w-full justify-between px-3" : "h-10 w-10"}
-          />
-        </div>
-
         {/* Desktop User Status Card */}
         {isAuthenticated ? (
-          <div
-            className={`border-t p-2 ${
-              isNight ? "border-white/10 bg-[#0e120c]/60" : "border-slate-200 bg-slate-50"
-            }`}
-          >
+          <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] p-2">
             {isHovered ? (
               <div className="space-y-2">
-                <div
-                  className={`flex items-center gap-3 rounded-2xl border p-2.5 transition ${
-                    isNight
-                      ? "border-white/10 bg-white/5"
-                      : "border-slate-200 bg-white shadow-xs"
-                  }`}
+                <Link
+                  to="/profile"
+                  className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2.5 shadow-2xs transition hover:border-[#E5322D]"
                 >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
-                      isAdmin
-                        ? "bg-purple-600 text-white"
-                        : isNight
-                        ? "bg-[#c5ff55] text-[#14170f]"
-                        : "bg-emerald-600 text-white"
-                    }`}
-                  >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E5322D] text-xs font-black text-white">
                     {(user?.name || user?.email || "U").charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
-                    <p className={`truncate text-xs font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
+                    <p className="truncate text-xs font-bold text-[#0A0E1A]">
                       {user?.name || user?.email?.split("@")[0]}
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span
-                        className={`inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
+                        className={`inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
                           isAdmin
-                            ? isNight
-                              ? "bg-purple-900/40 text-purple-300 border border-purple-500/30"
-                              : "bg-purple-100 text-purple-700 border border-purple-200"
-                            : isNight
-                            ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
-                            : "bg-emerald-100 text-emerald-700 border border-emerald-200"
+                            ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                            : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                         }`}
                       >
                         {isAdmin ? <ShieldCheck size={10} /> : <UserCheck size={10} />}
@@ -548,39 +386,26 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
                       </span>
                     </div>
                   </div>
-                </div>
+                </Link>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-1.5">
-                <div
+              <div className="flex flex-col items-center">
+                <Link
+                  to="/profile"
                   title={`${user?.name || "Knight"} (${isAdmin ? "ADMIN" : role})`}
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl text-xs font-black transition shadow-sm ${
-                    isAdmin
-                      ? "bg-purple-600 text-white"
-                      : isNight
-                      ? "bg-[#c5ff55] text-[#14170f]"
-                      : "bg-emerald-600 text-white"
-                  }`}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5322D] text-xs font-black text-white transition hover:bg-[#D32F2F] shadow-sm"
                 >
                   {(user?.name || user?.email || "U").charAt(0).toUpperCase()}
-                </div>
+                </Link>
               </div>
             )}
           </div>
         ) : (
-          <div
-            className={`border-t p-2 ${
-              isNight ? "border-white/10 bg-[#0e120c]/60" : "border-slate-200 bg-slate-50"
-            }`}
-          >
+          <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] p-2">
             {isHovered ? (
               <Link
                 to="/login"
-                className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-black uppercase tracking-wider transition shadow-md ${
-                  isNight
-                    ? "bg-[#c5ff55] text-[#14170f] hover:bg-[#d5ff83]"
-                    : "bg-emerald-600 text-white hover:bg-emerald-700"
-                }`}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#D32F2F] shadow-sm"
               >
                 <LogIn size={14} />
                 Sign In to Battle
@@ -589,11 +414,7 @@ const Sidebar = ({ mobileOpen = false, onClose = () => {} }) => {
               <Link
                 to="/login"
                 title="Sign In"
-                className={`flex h-11 w-11 items-center justify-center mx-auto rounded-xl text-xs font-black transition shadow-md ${
-                  isNight
-                    ? "bg-[#c5ff55] text-[#14170f] hover:bg-[#d5ff83]"
-                    : "bg-emerald-600 text-white hover:bg-emerald-700"
-                }`}
+                className="flex h-11 w-11 items-center justify-center mx-auto rounded-xl bg-[#E5322D] text-white transition hover:bg-[#D32F2F] shadow-sm"
               >
                 <LogIn size={16} />
               </Link>

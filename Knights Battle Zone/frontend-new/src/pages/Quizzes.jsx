@@ -1,111 +1,71 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Clock,
   Award,
-  CheckCircle2,
   Search,
   Sparkles,
   ArrowRight,
   BookOpen,
-  Calendar,
-  AlertCircle,
-  TrendingUp,
   BrainCircuit,
-  Cpu,
-  Layers,
-  Code2,
   RotateCcw,
-  Check,
   Zap,
 } from "lucide-react";
 import { quizzesApi, adminApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { KnightCrest, TrophyIllustration, RankBadge } from "../components/svg";
-import { BENCHMARK_QUIZZES } from "../data/benchmarkQuizzes";
+import { TrophyIllustration } from "../components/svg";
 
 export default function Quizzes() {
-  const { isNight } = useTheme();
-  const [quizzes, setQuizzes] = useState(BENCHMARK_QUIZZES);
+  const [quizzes, setQuizzes] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("all"); // "all" | "attempts"
+  const [activeTab, setActiveTab] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [error, setError] = useState(null);
+  const [quizNotice, setQuizNotice] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const { isAuthenticated, user, isAdmin } = useAuth();
+  const { isAuthenticated, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    loadData();
-  }, [isAuthenticated]);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      setError(null);
-
-      // Attempt to fetch from backend
       try {
         const quizData = await quizzesApi.getAll(0, 50);
         const remoteList = Array.isArray(quizData)
           ? quizData
           : quizData?.content || [];
-
-        if (remoteList.length > 0) {
-          // Merge unique quizzes by title or id
-          const combined = [...remoteList];
-          BENCHMARK_QUIZZES.forEach((b) => {
-            if (!combined.some((q) => q.title?.toLowerCase() === b.title.toLowerCase())) {
-              combined.push(b);
-            }
-          });
-          setQuizzes(combined);
-        } else {
-          setQuizzes(BENCHMARK_QUIZZES);
-        }
-      } catch (backendErr) {
-        console.warn("Backend quizzes endpoint fallback to benchmark suite:", backendErr);
-        setQuizzes(BENCHMARK_QUIZZES);
+        setQuizzes(remoteList);
+      } catch {
+        setQuizzes([]);
       }
 
-      // Load attempts
       if (isAuthenticated) {
         try {
           const myAttempts = await quizzesApi.getMyAttempts();
-          const attemptsList = Array.isArray(myAttempts) ? myAttempts : [];
-
-          // Also check localStorage for local offline attempts
-          const localAttempts = JSON.parse(
-            localStorage.getItem("kbz_quiz_attempts") || "[]"
-          );
-          const mergedAttempts = [...attemptsList];
-          localAttempts.forEach((la) => {
-            if (!mergedAttempts.some((a) => a.id === la.id)) {
-              mergedAttempts.push(la);
-            }
-          });
-
-          setAttempts(mergedAttempts);
-        } catch (attErr) {
-          console.warn("Attempts could not be loaded from remote:", attErr);
-          const localAttempts = JSON.parse(
-            localStorage.getItem("kbz_quiz_attempts") || "[]"
-          );
-          setAttempts(localAttempts);
+          setAttempts(Array.isArray(myAttempts) ? myAttempts : []);
+        } catch {
+          setAttempts([]);
         }
       } else {
-        const localAttempts = JSON.parse(
-          localStorage.getItem("kbz_quiz_attempts") || "[]"
-        );
-        setAttempts(localAttempts);
+        setAttempts([]);
       }
     } finally {
       setLoading(false);
     }
-  };
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadData();
+    }, 0);
+    const clock = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(clock);
+    };
+  }, [loadData]);
 
   const categories = [
     "ALL",
@@ -120,60 +80,53 @@ export default function Quizzes() {
     const titleMatch =
       q.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       q.description?.toLowerCase().includes(searchQuery.toLowerCase());
-
     if (!titleMatch) return false;
-
     if (selectedCategory !== "ALL") {
-      const qCat = q.category || "";
-      if (qCat.toLowerCase() !== selectedCategory.toLowerCase()) {
-        return false;
-      }
+      if ((q.category || "").toLowerCase() !== selectedCategory.toLowerCase()) return false;
     }
     return true;
   });
 
   return (
-    <div className="min-h-screen bg-[#0c0f0a] text-[#e0e4dc] pb-16">
-      {/* HERO SECTION */}
-      <div className="relative overflow-hidden border-b border-white/10 bg-[#121610] py-10 px-6 sm:px-10">
-        <div className="absolute -right-12 -top-12 opacity-10 pointer-events-none">
-          <KnightCrest className="w-80 h-80" />
-        </div>
-
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0A0E1A] pb-16">
+      {/* Header */}
+      <div className="border-b border-[#E5E7EB] bg-white py-8 px-4 sm:px-8">
         <div className="max-w-6xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#c5ff55]/20 bg-[#c5ff55]/[0.06] px-3 py-1 text-xs font-bold text-[#c5ff55] mb-3">
-                <BrainCircuit size={14} className="text-[#c5ff55]" />
-                Skill Verification & Assessments
-              </div>
-              <h1 className="text-3xl sm:text-4xl font-black uppercase tracking-tight text-white">
-                Coding & Concepts <span className="text-[#c5ff55]">Quizzes</span>
-              </h1>
-              <p className="mt-2 text-sm text-[#aab1a1] max-w-xl">
-                Sharpen your core engineering fundamentals, algorithms, system design,
-                C++, Java, and architecture concepts under timed competitive test conditions.
-              </p>
-            </div>
-
-            {/* Quick Stats Pill */}
-            <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-[#161a14] p-4 shadow-sm">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#c5ff55]/10 border border-[#c5ff55]/20 text-[#c5ff55]">
-                <BookOpen size={24} />
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-purple-200 bg-purple-50 text-[#8E44AD]">
+                <BrainCircuit size={22} />
               </div>
               <div>
-                <p className="text-2xl font-black text-white">{quizzes.length}</p>
-                <p className="text-xs font-semibold text-[#788071] uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#E5322D]">
+                  Skill Verification &amp; Assessments
+                </span>
+                <h1 className="font-heading mt-2 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0A0E1A]">
+                  Coding &amp; Concepts Quizzes
+                </h1>
+                <p className="mt-1 text-sm text-[#5A6478] max-w-xl">
+                  Sharpen core engineering fundamentals, algorithms, system design, C++, and Java under timed test conditions.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-purple-200 bg-purple-50 text-[#8E44AD]">
+                <BookOpen size={20} />
+              </div>
+              <div>
+                <p className="font-heading text-2xl font-extrabold text-[#0A0E1A]">{quizzes.length}</p>
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                   Assessments
                 </p>
               </div>
 
               {attempts.length > 0 && (
-                <div className="border-l border-white/10 pl-4 ml-2">
-                  <p className="text-2xl font-black text-emerald-400">
+                <div className="border-l border-[#E5E7EB] pl-4 ml-2">
+                  <p className="font-heading text-2xl font-extrabold text-[#059669]">
                     {attempts.length}
                   </p>
-                  <p className="text-xs font-semibold text-[#788071] uppercase tracking-wider">
+                  <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                     Completed
                   </p>
                 </div>
@@ -181,25 +134,26 @@ export default function Quizzes() {
             </div>
           </div>
 
-          {/* TABS & SEARCH */}
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 p-1 rounded-xl w-full sm:w-auto">
+          <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1">
               <button
+                type="button"
                 onClick={() => setActiveTab("all")}
-                className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-bold transition ${
+                className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold transition ${
                   activeTab === "all"
-                    ? "bg-[#c5ff55] text-[#14170f] font-black"
-                    : "text-[#aab1a1] hover:text-white"
+                    ? "bg-[#E5322D] text-white shadow-2xs"
+                    : "text-[#5A6478] hover:text-[#0A0E1A]"
                 }`}
               >
                 All Assessments ({quizzes.length})
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab("attempts")}
-                className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-bold transition ${
+                className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold transition ${
                   activeTab === "attempts"
-                    ? "bg-[#c5ff55] text-[#14170f] font-black"
-                    : "text-[#aab1a1] hover:text-white"
+                    ? "bg-[#E5322D] text-white shadow-2xs"
+                    : "text-[#5A6478] hover:text-[#0A0E1A]"
                 }`}
               >
                 My Attempts ({attempts.length})
@@ -208,35 +162,32 @@ export default function Quizzes() {
 
             {activeTab === "all" && (
               <div className="relative w-full sm:w-80">
-                <Search
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788071]"
-                />
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
                 <input
                   type="text"
                   placeholder="Search by topic, concept, or keyword..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-xs font-medium rounded-xl border border-white/10 bg-black/40 text-white placeholder:text-[#788071] focus:outline-none focus:border-[#c5ff55]"
+                  className="w-full pl-9 pr-4 py-2 text-xs rounded-full border border-[#E5E7EB] bg-[#F8FAFC] text-[#0A0E1A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                 />
               </div>
             )}
           </div>
 
-          {/* CATEGORY FILTER CHIPS */}
           {activeTab === "all" && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-[#788071] uppercase tracking-wider mr-1">
+              <span className="text-[11px] font-mono font-bold text-[#5A6478] uppercase tracking-wider mr-1">
                 Domain:
               </span>
               {categories.map((cat) => (
                 <button
+                  type="button"
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
                     selectedCategory === cat
-                      ? "bg-[#c5ff55] text-[#14170f] font-black"
-                      : "bg-white/5 border border-white/10 text-[#aab1a1] hover:bg-white/10"
+                      ? "bg-[#E5322D] text-white"
+                      : "bg-[#F8FAFC] border border-[#E5E7EB] text-[#5A6478] hover:text-[#0A0E1A]"
                   }`}
                 >
                   {cat === "ALL" ? "All Domains" : cat}
@@ -247,63 +198,80 @@ export default function Quizzes() {
         </div>
       </div>
 
-      {/* CONTENT AREA */}
-      <div className="max-w-6xl mx-auto px-6 sm:px-10 mt-8">
+      {/* Content */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 mt-8">
+        {quizNotice && (
+          <div
+            className={`mb-6 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+              quizNotice.type === "success"
+                ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+            }`}
+          >
+            <span>{quizNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setQuizNotice(null)}
+              className="font-bold hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#c5ff55] border-t-transparent" />
-            <p className="text-sm font-semibold text-[#aab1a1]">
+            <div className="h-9 w-9 animate-spin rounded-full border-3 border-[#E5322D] border-t-transparent" />
+            <p className="text-xs font-semibold text-[#5A6478]">
               Loading verified engineering quizzes...
             </p>
           </div>
         ) : activeTab === "all" ? (
           filteredQuizzes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-              <BrainCircuit className="mx-auto h-12 w-12 text-[#788071] mb-3" />
-              <h3 className="text-base font-bold text-white">No Quizzes Found</h3>
-              <p className="text-xs text-[#aab1a1] mt-1">
-                {searchQuery || selectedCategory !== "ALL"
-                  ? "Try adjusting your search criteria or domain filter."
-                  : "New assessments are continuously added."}
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+              <BrainCircuit className="mx-auto h-10 w-10 text-[#94A3B8] mb-3" />
+              <h3 className="font-heading text-base font-bold text-[#0A0E1A]">No Quizzes Found</h3>
+              <p className="text-xs text-[#5A6478] mt-1">
+                Try adjusting your search criteria or domain filter.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredQuizzes.map((quiz) => {
-                const questionCount =
-                  quiz.questions?.length || (quiz.category ? 6 : 10);
+                const questionCount = quiz.questions?.length || (quiz.category ? 6 : 10);
                 const isHard = quiz.difficulty === "HARD";
 
                 return (
                   <div
                     key={quiz.id}
-                    className="group relative flex flex-col justify-between rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-sm transition hover:shadow-lg hover:shadow-[#c5ff55]/5 hover:border-[#c5ff55]/40"
+                    className="group flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs transition hover:-translate-y-0.5 hover:border-[#E5322D]"
                   >
                     <div>
-                      {/* Header tags */}
                       <div className="flex items-center justify-between gap-2 mb-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#c5ff55] bg-white/5 border border-white/10 px-2.5 py-1 rounded-md">
-                            <Clock size={12} />
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#0A0E1A] bg-[#F8FAFC] border border-[#E5E7EB] px-2.5 py-0.5 rounded-full">
+                            <Clock size={12} className="text-[#E5322D]" />
                             {quiz.durationMinutes || 15} Mins
                           </span>
 
-                          {quiz.endTime && new Date(quiz.endTime) < new Date() ? (
-                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                          {quiz.endTime && new Date(quiz.endTime).getTime() < nowMs ? (
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#F4F5F8] text-[#5A6478] border border-[#E5E7EB]">
                               COMPLETED
                             </span>
-                          ) : quiz.startTime && quiz.endTime && new Date(quiz.startTime) <= new Date() && new Date(quiz.endTime) >= new Date() ? (
-                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
-                              ● LIVE
+                          ) : quiz.startTime &&
+                            quiz.endTime &&
+                            new Date(quiz.startTime).getTime() <= nowMs &&
+                            new Date(quiz.endTime).getTime() >= nowMs ? (
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]">
+                              LIVE
                             </span>
                           ) : null}
                         </div>
 
                         <span
-                          className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md ${
+                          className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
                             isHard
-                              ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                              : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                              ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                              : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                           }`}
                         >
                           {quiz.difficulty || "MEDIUM"}
@@ -311,34 +279,29 @@ export default function Quizzes() {
                       </div>
 
                       {quiz.category && (
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#788071] mb-1">
+                        <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#8E44AD] mb-1">
                           {quiz.category}
                         </p>
                       )}
 
-                      <h3
-                        className={`text-lg font-black transition ${
-                          isNight
-                            ? "text-white group-hover:text-[#c5ff55]"
-                            : "text-slate-900 group-hover:text-emerald-700"
-                        }`}
-                      >
+                      <h3 className="font-heading text-lg font-bold text-[#0A0E1A] group-hover:text-[#E5322D] transition">
                         {quiz.title}
                       </h3>
 
-                      <p className="mt-2 text-xs text-[#aab1a1] line-clamp-2 leading-relaxed">
+                      <p className="mt-2 text-xs text-[#5A6478] line-clamp-2 leading-relaxed">
                         {quiz.description ||
-                          "Test your conceptual mastery and algorithmic speed under timed competition constraints."}
+                          "Test your conceptual mastery and algorithmic speed under timed conditions."}
                       </p>
                     </div>
 
-                    <div className="mt-6 pt-4 border-t border-white/10 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-xs text-[#788071] font-semibold">
-                        <Sparkles size={14} className="text-[#c5ff55]" />
+                    <div className="mt-5 pt-4 border-t border-[#E5E7EB] flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-xs text-[#5A6478] font-mono font-semibold">
+                        <Sparkles size={14} className="text-[#D97706]" />
                         <span>{questionCount} MCQs</span>
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => {
                           if (!isAuthenticated) {
                             navigate("/login", { state: { from: `/quizzes/${quiz.id}` } });
@@ -346,21 +309,21 @@ export default function Quizzes() {
                             navigate(`/quizzes/${quiz.id}`);
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black uppercase text-[#14170f] transition hover:bg-[#d5ff83] shadow-md shadow-[#c5ff55]/20"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#D32F2F] shadow-2xs"
                       >
                         Start Quiz
                         <ArrowRight size={14} />
                       </button>
                     </div>
 
-                    {/* Admin 1-Click Revive for Completed Quizzes */}
-                    {isAdmin && quiz.endTime && new Date(quiz.endTime) < new Date() && (
-                      <div className="flex items-center justify-between gap-1.5 mt-2.5 pt-2 border-t border-white/10">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1">
-                          <Zap size={11} className="text-[#c5ff55]" /> Admin Revive:
+                    {isAdmin && quiz.endTime && new Date(quiz.endTime).getTime() < nowMs && (
+                      <div className="flex items-center justify-between gap-1.5 mt-3 pt-2.5 border-t border-[#E5E7EB]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#D97706] flex items-center gap-1">
+                          <Zap size={11} /> Admin Revive:
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 const now = new Date();
@@ -371,18 +334,18 @@ export default function Quizzes() {
                                   endTime: new Date(now.getTime() + 3600000).toISOString(),
                                   durationMinutes: 60,
                                 });
-                                alert("⚡ Quiz is now LIVE for 1 hour!");
+                                setQuizNotice({ type: "success", text: "Quiz is now LIVE for 1 hour!" });
                                 loadData();
                               } catch (e) {
-                                alert("Failed to revive quiz: " + (e.response?.data?.message || e.message));
+                                setQuizNotice({ type: "error", text: "Failed to revive quiz: " + (e.response?.data?.message || e.message) });
                               }
                             }}
-                            className="rounded-lg bg-[#c5ff55] px-2 py-0.5 text-[10px] font-black text-[#14170f] hover:bg-[#d5ff83] transition"
-                            title="Make live for 1 hour"
+                            className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#E5322D] hover:bg-[#FEE2E2]"
                           >
-                            ⚡ +1h
+                            +1h
                           </button>
                           <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 const now = new Date();
@@ -393,16 +356,15 @@ export default function Quizzes() {
                                   endTime: new Date(now.getTime() + 7200000).toISOString(),
                                   durationMinutes: 120,
                                 });
-                                alert("⚡ Quiz is now LIVE for 2 hours!");
+                                setQuizNotice({ type: "success", text: "Quiz is now LIVE for 2 hours!" });
                                 loadData();
                               } catch (e) {
-                                alert("Failed to revive quiz: " + (e.response?.data?.message || e.message));
+                                setQuizNotice({ type: "error", text: "Failed to revive quiz: " + (e.response?.data?.message || e.message) });
                               }
                             }}
-                            className="rounded-lg bg-[#c5ff55] px-2 py-0.5 text-[10px] font-black text-[#14170f] hover:bg-[#d5ff83] transition"
-                            title="Make live for 2 hours"
+                            className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#E5322D] hover:bg-[#FEE2E2]"
                           >
-                            ⚡ +2h
+                            +2h
                           </button>
                         </div>
                       </div>
@@ -412,96 +374,90 @@ export default function Quizzes() {
               })}
             </div>
           )
+        ) : attempts.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+            <TrophyIllustration className="mx-auto h-16 w-16 mb-3" />
+            <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+              No Attempts Recorded Yet
+            </h3>
+            <p className="text-xs text-[#5A6478] mt-1 mb-4">
+              Take an assessment to earn Knight mastery badges and prove your core engineering skills.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveTab("all")}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#E5322D] rounded-xl hover:bg-[#D32F2F] transition"
+            >
+              Browse Assessments
+            </button>
+          </div>
         ) : (
-          /* ==================== ATTEMPTS TAB ==================== */
-          attempts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-              <TrophyIllustration className="mx-auto h-20 w-20 mb-3" />
-              <h3 className="text-base font-bold text-white">
-                No Attempts Recorded Yet
-              </h3>
-              <p className="text-xs text-[#aab1a1] mt-1 mb-4">
-                Take an assessment to earn Knight mastery badges and prove your core engineering skills.
-              </p>
-              <button
-                onClick={() => setActiveTab("all")}
-                className="px-4 py-2 text-xs font-black uppercase text-[#14170f] bg-[#c5ff55] rounded-xl hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
-              >
-                Browse Assessments
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {attempts.map((att) => {
-                const quiz = quizzes.find((q) => q.id === att.quizId);
-                const score = att.score ?? 0;
-                const totalPoints = att.totalPoints || 60;
-                const percent = Math.round((score / totalPoints) * 100);
+          <div className="space-y-3">
+            {attempts.map((att) => {
+              const quiz = quizzes.find((q) => q.id === att.quizId);
+              const score = att.score ?? 0;
+              const totalPoints = att.totalPoints || 60;
+              const percent = Math.round((score / totalPoints) * 100);
+              const isGrandmaster = percent >= 80;
+              const isKnight = percent >= 60;
 
-                const isGrandmaster = percent >= 80;
-                const isKnight = percent >= 60;
-
-                return (
-                  <div
-                    key={att.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#161a14] p-5 shadow-sm transition hover:border-white/20"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#c5ff55]/10 border border-[#c5ff55]/20 text-[#c5ff55] font-black text-sm">
-                        <Award size={22} />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-white">
-                          {att.quizTitle || quiz?.title || `Assessment #${att.quizId}`}
-                        </h4>
-                        <p className="text-xs font-semibold text-[#788071] mt-0.5">
-                          Submitted on{" "}
-                          {att.submittedAt
-                            ? new Date(att.submittedAt).toLocaleDateString()
-                            : "Recently"}
-                        </p>
-                      </div>
+              return (
+                <div
+                  key={att.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xs"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-purple-200 bg-purple-50 text-[#8E44AD]">
+                      <Award size={20} />
                     </div>
-
-                    <div className="flex items-center gap-4">
-                      {/* Score Pill */}
-                      <div className="text-right">
-                        <p className="text-sm font-black text-white">
-                          {score} / {totalPoints}{" "}
-                          <span className="text-xs text-[#788071]">({percent}%)</span>
-                        </p>
-                        <span
-                          className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
-                            isGrandmaster
-                              ? "bg-purple-500/15 text-purple-300 border border-purple-500/30"
-                              : isKnight
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                              : "bg-amber-400/15 text-amber-300 border border-amber-400/30"
-                          }`}
-                        >
-                          {isGrandmaster ? "Grandmaster" : isKnight ? "Knight Tier" : "Apprentice"}
-                        </span>
-                      </div>
-
-                      <button
-                        onClick={() => {
-                          if (!isAuthenticated) {
-                            navigate("/login", { state: { from: `/quizzes/${att.quizId}` } });
-                          } else {
-                            navigate(`/quizzes/${att.quizId}`);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 transition"
-                      >
-                        <RotateCcw size={12} />
-                        Retake
-                      </button>
+                    <div>
+                      <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                        {att.quizTitle || quiz?.title || `Assessment #${att.quizId}`}
+                      </h4>
+                      <p className="text-xs font-mono text-[#5A6478] mt-0.5">
+                        Submitted on {att.submittedAt ? new Date(att.submittedAt).toLocaleDateString() : "Recently"}
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )
+
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <p className="font-mono text-sm font-bold text-[#0A0E1A]">
+                        {score} / {totalPoints}{" "}
+                        <span className="text-xs text-[#5A6478]">({percent}%)</span>
+                      </p>
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          isGrandmaster
+                            ? "bg-purple-50 text-[#7E22CE] border-purple-200"
+                            : isKnight
+                            ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                            : "bg-amber-50 text-[#B45309] border-amber-200"
+                        }`}
+                      >
+                        {isGrandmaster ? "Grandmaster" : isKnight ? "Knight Tier" : "Apprentice"}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isAuthenticated) {
+                          navigate("/login", { state: { from: `/quizzes/${att.quizId}` } });
+                        } else {
+                          navigate(`/quizzes/${att.quizId}`);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
+                    >
+                      <RotateCcw size={12} />
+                      Retake
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

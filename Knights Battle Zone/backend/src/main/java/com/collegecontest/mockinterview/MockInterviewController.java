@@ -70,6 +70,12 @@ public class MockInterviewController {
         if (resp == null) {
             return ResponseEntity.notFound().build();
         }
+        Long currentUserId = currentUserId();
+        boolean isOwner = currentUserId.equals(resp.getUserId());
+        boolean isInterviewer = resp.getInterviewerId() != null && resp.getInterviewerId().equals(currentUserId);
+        if (!isOwner && !isInterviewer && !isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed");
+        }
         return ResponseEntity.ok(resp);
     }
 
@@ -136,6 +142,16 @@ public class MockInterviewController {
     public ResponseEntity<InterviewResponse> addFeedback(
             @PathVariable Long id,
             @RequestBody InterviewFeedbackRequest req) {
+        InterviewResponse existing = service.getInterview(id);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        Long currentUserId = currentUserId();
+        boolean isOwner = currentUserId.equals(existing.getUserId());
+        boolean isInterviewer = existing.getInterviewerId() != null && existing.getInterviewerId().equals(currentUserId);
+        if (!isOwner && !isInterviewer && !isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed");
+        }
         Interview updated = service.addFeedbackAndRecording(id, req);
         if (updated == null) {
             return ResponseEntity.notFound().build();
@@ -159,6 +175,9 @@ public class MockInterviewController {
 
     @PostMapping("/questions")
     public ResponseEntity<InterviewQuestionResponse> createQuestion(@RequestBody InterviewQuestionRequest req) {
+        if (!isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin only");
+        }
         InterviewQuestionResponse created = service.createQuestion(currentUserId(), req);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -167,11 +186,17 @@ public class MockInterviewController {
     public ResponseEntity<InterviewQuestionResponse> updateQuestion(
             @PathVariable Long id,
             @RequestBody InterviewQuestionRequest req) {
+        if (!isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin only");
+        }
         return ResponseEntity.ok(service.updateQuestion(id, req));
     }
 
     @DeleteMapping("/questions/{id}")
     public ResponseEntity<Void> deleteQuestion(@PathVariable Long id) {
+        if (!isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin only");
+        }
         service.deleteQuestion(id);
         return ResponseEntity.noContent().build();
     }

@@ -20,6 +20,7 @@ public class CollegeRanking {
     @Column(name = "college_id")
     private Long collegeId;
 
+    @Column(name = "`month`")
     private LocalDate month;
 
     @Column(name = "total_score")

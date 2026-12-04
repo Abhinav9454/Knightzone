@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   Trophy,
@@ -6,38 +6,26 @@ import {
   Clock3,
   Code2,
   ArrowRight,
-  Users,
-  CircleCheck,
-  Circle,
-  Medal,
   Loader2,
   Search,
   Zap,
-  Filter,
-  Flame,
   CheckCircle2,
 } from "lucide-react";
 import { contestsApi, adminApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { TrophyIllustration, KnightCrest } from "../components/svg";
 
-const TABS = ["Live & Upcoming", "Past Contests", "All Contests", "My Contests"];
+const currentIsoOffset = (offsetMs = 0) => new Date(Date.now() + offsetMs).toISOString();
 
 export default function Contests() {
-  const { user, isAuthenticated, isAdmin } = useAuth();
-  const { isNight } = useTheme();
+  const { isAuthenticated, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState("Live & Upcoming");
   const [contests, setContests] = useState([]);
   const [registeredContestIds, setRegisteredContestIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [notice, setNotice] = useState(null);
 
-  useEffect(() => {
-    loadContests();
-  }, [isAuthenticated]);
-
-  const loadContests = async () => {
+  const loadContests = useCallback(async () => {
     try {
       setLoading(true);
       const data = await contestsApi.getAll(0, 100);
@@ -51,11 +39,8 @@ export default function Contests() {
           : new Date(start.getTime() + (c.durationMinutes || 90) * 60000);
 
         let status = "Upcoming";
-        if (now >= start && now <= end) {
-          status = "Live";
-        } else if (now > end) {
-          status = "Completed";
-        }
+        if (now >= start && now <= end) status = "Live";
+        else if (now > end) status = "Completed";
 
         return {
           id: c.id,
@@ -78,62 +63,33 @@ export default function Contests() {
 
       setContests(mapped);
 
-      // Check registered contests if user is logged in
       if (isAuthenticated && mapped.length > 0) {
         const registeredSet = new Set();
         await Promise.allSettled(
           mapped.slice(0, 20).map(async (c) => {
             try {
               const access = await contestsApi.getAccess(c.id);
-              if (access && access.registered) {
-                registeredSet.add(c.id);
-              }
-            } catch {
-              // not registered
-            }
+              if (access && access.registered) registeredSet.add(c.id);
+            } catch {}
           })
         );
         setRegisteredContestIds(registeredSet);
       }
-    } catch (err) {
-      console.warn("Could not load backend contests:", err);
-      // Fallback fallback sample contests
-      setContests([
-        {
-          id: 1,
-          name: "Weekly Algorithmic Clash",
-          code: "KZ-001",
-          type: "Rated Championship",
-          startDate: new Date(),
-          endDate: new Date(Date.now() + 7200000),
-          dateStr: new Date().toLocaleDateString(),
-          startTimeStr: "8:00 PM",
-          duration: "120 minutes",
-          problems: 4,
-          level: "All levels",
-          status: "Live",
-          description: "Balanced algorithmic challenges covering arrays, strings, dynamic programming, and graphs.",
-        },
-        {
-          id: 2,
-          name: "Campus Placement Sprint",
-          code: "KZ-002",
-          type: "Speed Contest",
-          startDate: new Date(Date.now() + 86400000 * 3),
-          endDate: new Date(Date.now() + 86400000 * 3 + 5400000),
-          dateStr: new Date(Date.now() + 86400000 * 3).toLocaleDateString(),
-          startTimeStr: "9:00 PM",
-          duration: "90 minutes",
-          problems: 3,
-          level: "Intermediate",
-          status: "Upcoming",
-          description: "High-yield interview pattern questions designed to test problem-solving speed under pressure.",
-        },
-      ]);
+    } catch {
+      setContests([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadContests();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadContests]);
+
+  const TABS = ["Live & Upcoming", "Past Contests", "All Contests", "My Contests"];
 
   const filteredContests = contests.filter((c) => {
     const q = searchQuery.toLowerCase();
@@ -141,30 +97,18 @@ export default function Contests() {
       c.name.toLowerCase().includes(q) ||
       c.code.toLowerCase().includes(q) ||
       c.description.toLowerCase().includes(q);
-
     if (!matchesSearch) return false;
-
-    if (activeTab === "Live & Upcoming") {
-      return c.status === "Live" || c.status === "Upcoming";
-    }
-    if (activeTab === "Past Contests") {
-      return c.status === "Completed";
-    }
-    if (activeTab === "All Contests") {
-      return true;
-    }
-    if (activeTab === "My Contests") {
-      return registeredContestIds.has(c.id);
-    }
+    if (activeTab === "Live & Upcoming") return c.status === "Live" || c.status === "Upcoming";
+    if (activeTab === "Past Contests") return c.status === "Completed";
+    if (activeTab === "My Contests") return registeredContestIds.has(c.id);
     return true;
   });
 
   const handleAdminMakeLive = async (contestId, durationMins = 120) => {
     try {
       const contest = contests.find((c) => c.id === contestId);
-      const now = new Date();
-      const startTime = new Date(now.getTime() - 60000).toISOString();
-      const endTime = new Date(now.getTime() + durationMins * 60000).toISOString();
+      const startTime = currentIsoOffset(-60000);
+      const endTime = currentIsoOffset(durationMins * 60000);
       await adminApi.updateContest(contestId, {
         title: contest?.name || "Contest Championship",
         description: contest?.description || "",
@@ -172,11 +116,11 @@ export default function Contests() {
         endTime,
         durationMinutes: durationMins,
       });
-      alert(`⚡ Contest revived! Now actively LIVE for ${durationMins} minutes.`);
+      setNotice({ type: "success", text: `Contest revived! Now actively LIVE for ${durationMins} minutes.` });
       await loadContests();
       setActiveTab("Live & Upcoming");
     } catch (err) {
-      alert("Failed to make contest live: " + (err.response?.data?.message || err.message));
+      setNotice({ type: "error", text: "Failed to make contest live: " + (err.response?.data?.message || err.message) });
     }
   };
 
@@ -185,53 +129,66 @@ export default function Contests() {
   const pastCount = contests.filter((c) => c.status === "Completed").length;
 
   return (
-    <main className="min-h-screen bg-[#0c0f0a] text-[#e0e4dc] pb-16">
+    <main className="min-h-screen bg-[#F8FAFC] text-[#0A0E1A] pb-16">
       {/* Header Banner */}
-      <div className="relative overflow-hidden border-b border-white/10 bg-[#121610] py-10 px-6 sm:px-10">
-        <div className="absolute -right-8 -top-8 opacity-10 pointer-events-none">
-          <KnightCrest className="w-80 h-80" />
-        </div>
-
+      <div className="border-b border-[#E5E7EB] bg-white py-8 px-4 sm:px-8">
         <div className="max-w-6xl mx-auto">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#c5ff55]/20 bg-[#c5ff55]/[0.06] px-3 py-1 text-xs font-bold text-[#c5ff55] mb-3">
-                <Trophy size={14} className="text-[#c5ff55]" />
-                Official Competitive Arena
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-[#D97706]">
+                <Trophy size={22} />
               </div>
-
-              <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tight text-white">
-                Compete. Improve.
-                <span className="block text-[#c5ff55]">Get Ranked.</span>
-              </h1>
-
-              <p className="mt-3 text-sm text-[#aab1a1] max-w-xl leading-relaxed">
-                Join live timed coding tournaments, tackle fresh algorithmic challenges under timer constraints, earn XP, and climb the Knight Battle Zone leaderboards.
-              </p>
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#E5322D]">
+                  Official Competitive Arena
+                </span>
+                <h1 className="font-heading mt-2 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0A0E1A]">
+                  Compete, solve &amp; get ranked
+                </h1>
+                <p className="mt-1 text-sm text-[#5A6478] max-w-xl">
+                  Join live timed coding tournaments, tackle algorithmic challenges under proctored constraints, and climb the global standings.
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center gap-5">
-              <TrophyIllustration className="hidden sm:block w-24 h-24 shrink-0 drop-shadow-md" />
-              <div className="grid grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-[#161a14] p-4 shadow-sm">
-                <div className="text-center px-2">
-                  <p className="text-2xl font-black text-emerald-400">{liveCount}</p>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Live Now</p>
-                </div>
-                <div className="text-center px-2 border-x border-white/10">
-                  <p className="text-2xl font-black text-[#c5ff55]">{upcomingCount}</p>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Upcoming</p>
-                </div>
-                <div className="text-center px-2">
-                  <p className="text-2xl font-black text-[#aab1a1]">{pastCount}</p>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Past</p>
-                </div>
+            <div className="grid grid-cols-3 gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+              <div className="text-center px-3">
+                <p className="font-heading text-2xl font-extrabold text-[#059669]">{liveCount}</p>
+                <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">Live Now</p>
+              </div>
+              <div className="text-center px-3 border-x border-[#E5E7EB]">
+                <p className="font-heading text-2xl font-extrabold text-[#E5322D]">{upcomingCount}</p>
+                <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">Upcoming</p>
+              </div>
+              <div className="text-center px-3">
+                <p className="font-heading text-2xl font-extrabold text-[#0A0E1A]">{pastCount}</p>
+                <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">Past</p>
               </div>
             </div>
           </div>
 
-          {/* Search & Tabs Controls */}
-          <div className="mt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 p-1 rounded-xl w-full md:w-auto">
+          {notice && (
+            <div
+              className={`mt-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+                notice.type === "success"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+              }`}
+            >
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="font-bold hover:underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Search & Tabs */}
+          <div className="mt-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1">
               {TABS.map((tab) => {
                 const isSelected = activeTab === tab;
                 const count =
@@ -246,17 +203,18 @@ export default function Contests() {
                 return (
                   <button
                     key={tab}
+                    type="button"
                     onClick={() => setActiveTab(tab)}
-                    className={`flex-1 md:flex-initial px-4 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 ${
+                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 ${
                       isSelected
-                        ? "bg-[#c5ff55] text-[#14170f] font-black"
-                        : "text-[#aab1a1] hover:text-white"
+                        ? "bg-[#E5322D] text-white shadow-2xs"
+                        : "text-[#5A6478] hover:text-[#0A0E1A]"
                     }`}
                   >
                     <span>{tab}</span>
                     <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
-                        isSelected ? "bg-[#14170f] text-[#c5ff55]" : "bg-white/10 text-[#aab1a1]"
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold ${
+                        isSelected ? "bg-white/20 text-white" : "bg-white border border-[#E5E7EB] text-[#5A6478]"
                       }`}
                     >
                       {count}
@@ -267,39 +225,40 @@ export default function Contests() {
             </div>
 
             <div className="relative w-full md:w-72">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788071]" />
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search contests..."
-                className="w-full rounded-xl border border-white/10 bg-black/40 py-2 pl-9 pr-4 text-xs font-semibold text-white placeholder:text-[#788071] focus:border-[#c5ff55] focus:outline-none shadow-xs"
+                className="w-full rounded-full border border-[#E5E7EB] bg-[#F8FAFC] py-2 pl-9 pr-4 text-xs text-[#0A0E1A] placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Main Content List */}
-      <div className="max-w-6xl mx-auto px-6 sm:px-10 mt-8">
+      {/* Main Content */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 mt-8">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <Loader2 size={32} className="animate-spin text-[#c5ff55]" />
-            <p className="text-xs font-bold text-[#788071]">Loading contest battlefields...</p>
+            <Loader2 size={30} className="animate-spin text-[#E5322D]" />
+            <p className="text-xs font-semibold text-[#5A6478]">Loading contests...</p>
           </div>
         ) : filteredContests.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-            <Trophy className="mx-auto h-12 w-12 text-[#788071] mb-3 opacity-60" />
-            <h3 className="text-base font-bold text-white">No contests found</h3>
-            <p className="text-xs text-[#aab1a1] mt-1 max-w-sm mx-auto">
+          <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+            <Trophy className="mx-auto h-10 w-10 text-[#94A3B8] mb-3" />
+            <h3 className="font-heading text-base font-bold text-[#0A0E1A]">No contests found</h3>
+            <p className="text-xs text-[#5A6478] mt-1 max-w-sm mx-auto">
               {activeTab === "My Contests"
                 ? "You haven't registered for any contests yet. Register for an upcoming contest to compete!"
                 : "No contests matched your current filter or search criteria."}
             </p>
             {activeTab === "My Contests" && (
               <button
+                type="button"
                 onClick={() => setActiveTab("Live & Upcoming")}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
               >
                 Browse Upcoming Contests <ArrowRight size={13} />
               </button>
@@ -313,76 +272,68 @@ export default function Contests() {
               return (
                 <article
                   key={c.id}
-                  className="group rounded-3xl border border-white/10 bg-[#161a14] p-6 transition shadow-xs hover:border-[#c5ff55]/40 hover:shadow-lg hover:shadow-[#c5ff55]/5"
+                  className="group rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs transition hover:-translate-y-0.5 hover:border-[#E5322D]"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                    <div className="space-y-3 flex-1">
+                    <div className="space-y-2.5 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border ${
                             c.status === "Live"
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse"
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                               : c.status === "Upcoming"
-                              ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
-                              : "bg-white/10 text-white/70"
+                              ? "bg-[#FEF2F2] text-[#E5322D] border-[#FECACA]"
+                              : "bg-[#F4F5F8] text-[#5A6478] border-[#E5E7EB]"
                           }`}
                         >
                           <span className="h-1.5 w-1.5 rounded-full bg-current" />
                           {c.status === "Live" ? "LIVE NOW" : c.status === "Upcoming" ? "UPCOMING" : "COMPLETED"}
                         </span>
 
-                        <span className="text-xs font-bold text-[#788071]">{c.code}</span>
-                        <span className="text-white/20">•</span>
-                        <span className="text-xs font-semibold text-[#aab1a1]">{c.type}</span>
+                        <span className="text-xs font-mono font-bold text-[#5A6478]">{c.code}</span>
+                        <span className="text-[#CBD5E1]">·</span>
+                        <span className="text-xs font-medium text-[#5A6478]">{c.type}</span>
 
                         {isRegistered && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/30">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-semibold text-[#065F46] border border-[#A7F3D0]">
                             <CheckCircle2 size={11} /> Registered
                           </span>
                         )}
                       </div>
 
-                      <h3
-                        className={`text-xl font-bold transition ${
-                          isNight
-                            ? "text-white group-hover:text-[#c5ff55]"
-                            : "text-slate-900 group-hover:text-emerald-700"
-                        }`}
-                      >
+                      <h3 className="font-heading text-xl font-bold text-[#0A0E1A] group-hover:text-[#E5322D] transition">
                         {c.name}
                       </h3>
 
-                      <p className="text-xs text-[#aab1a1] leading-relaxed max-w-3xl">
+                      <p className="text-xs text-[#5A6478] leading-relaxed max-w-3xl">
                         {c.description}
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-5 text-xs text-[#aab1a1] pt-1">
+                      <div className="flex flex-wrap items-center gap-5 text-xs font-mono text-[#5A6478] pt-1">
                         <span className="inline-flex items-center gap-1.5">
-                          <CalendarDays size={14} className="text-[#c5ff55]" />
-                          {c.dateStr} • {c.startTimeStr}
+                          <CalendarDays size={14} className="text-[#E5322D]" />
+                          {c.dateStr} · {c.startTimeStr}
                         </span>
-
                         <span className="inline-flex items-center gap-1.5">
-                          <Clock3 size={14} className="text-[#c5ff55]" />
+                          <Clock3 size={14} className="text-[#D97706]" />
                           {c.duration}
                         </span>
-
                         <span className="inline-flex items-center gap-1.5">
-                          <Code2 size={14} className="text-[#c5ff55]" />
+                          <Code2 size={14} className="text-[#2563EB]" />
                           {c.problems} Challenges
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-col items-start lg:items-end gap-3 border-t border-white/10 pt-4 lg:border-t-0 lg:border-l lg:pl-6 lg:pt-0">
+                    <div className="flex shrink-0 flex-col items-start lg:items-end gap-2.5 border-t border-[#E5E7EB] pt-4 lg:border-t-0 lg:border-l lg:pl-6 lg:pt-0">
                       <Link
                         to={`/contests/${c.id}`}
-                        className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black uppercase tracking-wider transition shadow-sm ${
+                        className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-semibold transition shadow-sm ${
                           c.status === "Live"
-                            ? "bg-emerald-500 text-black hover:bg-emerald-400 shadow-emerald-500/20"
+                            ? "bg-[#059669] text-white hover:bg-[#047857]"
                             : c.status === "Upcoming"
-                            ? "bg-[#c5ff55] text-[#14170f] hover:bg-[#d5ff83] shadow-[#c5ff55]/20"
-                            : "border border-white/10 bg-white/5 text-white hover:bg-white/10"
+                            ? "bg-[#E5322D] text-white hover:bg-[#D32F2F]"
+                            : "border border-[#E5E7EB] bg-[#F8FAFC] text-[#0A0E1A] hover:bg-white hover:border-[#E5322D]"
                         }`}
                       >
                         {c.status === "Live"
@@ -395,7 +346,7 @@ export default function Contests() {
                         <ArrowRight size={14} />
                       </Link>
 
-                      <span className="text-[11px] font-semibold text-[#788071]">
+                      <span className="text-[11px] font-medium text-[#5A6478]">
                         {c.status === "Live"
                           ? "Active submissions ongoing"
                           : c.status === "Upcoming"
@@ -403,25 +354,24 @@ export default function Contests() {
                           : "Official scoreboard final"}
                       </span>
 
-                      {/* Admin Quick Make Live Action on Completed Contests */}
                       {isAdmin && c.status === "Completed" && (
-                        <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-white/10 w-full justify-start lg:justify-end">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1">
-                            <Zap size={11} className="text-[#c5ff55]" /> Admin:
+                        <div className="flex items-center gap-1.5 mt-1 pt-2 border-t border-[#E5E7EB] w-full justify-start lg:justify-end">
+                          <span className="text-[10px] font-bold uppercase text-[#D97706] flex items-center gap-1">
+                            <Zap size={11} /> Admin:
                           </span>
                           <button
+                            type="button"
                             onClick={() => handleAdminMakeLive(c.id, 60)}
-                            className="rounded-lg bg-[#c5ff55] px-2 py-0.5 text-[10px] font-black text-[#14170f] hover:bg-[#d5ff83] transition"
-                            title="Make contest live for 1 hour"
+                            className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#E5322D] hover:bg-[#FEE2E2] transition"
                           >
-                            ⚡ Live +1h
+                            Live +1h
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleAdminMakeLive(c.id, 120)}
-                            className="rounded-lg bg-[#c5ff55] px-2 py-0.5 text-[10px] font-black text-[#14170f] hover:bg-[#d5ff83] transition"
-                            title="Make contest live for 2 hours"
+                            className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#E5322D] hover:bg-[#FEE2E2] transition"
                           >
-                            ⚡ Live +2h
+                            Live +2h
                           </button>
                         </div>
                       )}

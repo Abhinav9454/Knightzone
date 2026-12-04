@@ -1,9 +1,7 @@
-
 import { useState } from "react";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  Swords,
   ArrowRight,
   Eye,
   EyeOff,
@@ -13,13 +11,11 @@ import {
   Building2,
   GraduationCap,
   Check,
-  ShieldCheck,
   Code2,
   Loader2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { KnightLogo, KnightCrest } from "../components/svg";
-import ThemeToggle from "../components/ThemeToggle";
+import { KnightLogo } from "../components/svg";
 
 const accountTypes = [
   {
@@ -31,33 +27,26 @@ const accountTypes = [
   {
     id: "Student",
     title: "Student",
-    description: "Join through your college",
+    description: "Join via college",
     icon: GraduationCap,
   },
   {
     id: "Organization",
     title: "Organization",
-    description: "Host coding tournaments",
+    description: "Host tournaments",
     icon: Building2,
   },
 ];
 
 const getPasswordStrength = (password) => {
   if (!password) return { score: 0, label: "Not entered" };
-
   let score = 0;
-
   if (password.length >= 8) score++;
   if (/[A-Z]/.test(password)) score++;
   if (/[a-z]/.test(password) && /\d/.test(password)) score++;
   if (/[^A-Za-z0-9]/.test(password)) score++;
-
   const labels = ["Weak", "Fair", "Good", "Strong"];
-
-  return {
-    score,
-    label: labels[Math.max(0, score - 1)],
-  };
+  return { score, label: labels[Math.max(0, score - 1)] };
 };
 
 const Register = () => {
@@ -88,12 +77,10 @@ const Register = () => {
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
-
     setFormData((current) => ({
       ...current,
       [name]: type === "checkbox" ? checked : value,
     }));
-
     setError("");
     setSuccessMessage("");
   };
@@ -140,6 +127,9 @@ const Register = () => {
         name: formData.name,
         email: formData.email,
         password: formData.password,
+        ...(accountType !== "Individual" && formData.organization.trim()
+          ? { college: formData.organization.trim() }
+          : {}),
       });
       setSuccessMessage("Account created successfully! Taking you there...");
       setTimeout(() => navigate(destination), 800);
@@ -154,120 +144,105 @@ const Register = () => {
   };
 
   const inputClass =
-    "w-full rounded-xl border border-white/15 bg-black/40 py-3 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-[#5a6b56] focus:border-[#c5ff55] focus:ring-2 focus:ring-[#c5ff55]/20";
+    "w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] py-3 pl-11 pr-4 text-sm text-[#0A0E1A] outline-none transition placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:ring-2 focus:ring-[#E5322D]/20";
 
   return (
-    <main className="min-h-screen bg-[#0c0f0a] text-[#e0e4dc] lg:grid lg:grid-cols-[0.88fr_1.12fr]">
+    <main className="min-h-screen bg-[#F4F5F8] text-[#0A0E1A] lg:grid lg:grid-cols-[0.88fr_1.12fr]">
       {/* Brand panel */}
-      <aside className="relative hidden min-h-screen flex-col justify-between overflow-hidden border-r border-white/10 bg-[#121610] p-10 text-white lg:flex xl:p-14">
-        {/* Creative Knight Crest SVG Watermark */}
-        <div className="pointer-events-none absolute -right-16 top-1/4 select-none opacity-15">
-          <KnightCrest className="w-[450px] h-[450px]" glow={true} />
-        </div>
-
-        <Link to="/" className="relative z-10 flex w-fit items-center gap-3 group">
-          <KnightLogo className="h-11 w-11 transition-transform duration-300 group-hover:scale-110" />
-          <span className="text-lg font-black tracking-[0.15em] text-white">
-            KNIGHT<span className="text-[#c5ff55]">ZONE</span>
+      <aside className="relative hidden min-h-screen flex-col justify-between overflow-hidden border-r border-[#E5E7EB] bg-white p-10 lg:flex xl:p-14">
+        <Link to="/" className="flex w-fit items-center gap-3">
+          <KnightLogo className="h-10 w-10" animated />
+          <span className="font-heading text-2xl font-black tracking-tight text-[#0A0E1A]">
+            KNIGHT<span className="text-[#E5322D]">ZONE</span>
           </span>
         </Link>
 
-        <div className="relative z-10 max-w-lg py-12">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#c5ff55]/30 bg-[#c5ff55]/10 px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-[0.17em] text-[#c5ff55]">
+        <div className="max-w-lg py-12">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-[#E5322D]">
             <Code2 size={14} />
             Competitive coding platform
           </div>
 
-          <h1 className="mt-7 text-5xl font-black leading-[1.04] tracking-tight text-white xl:text-7xl">
+          <h1 className="font-heading mt-6 text-4xl font-extrabold leading-[1.06] tracking-tight text-[#0A0E1A] xl:text-6xl">
             Make your
             <br />
             next move
             <br />
-            <span className="text-[#c5ff55]">
-              count.
-            </span>
+            <span className="text-[#E5322D]">count.</span>
           </h1>
 
-          <p className="mt-6 max-w-md text-sm leading-7 text-[#aab1a1]">
-            Train your skills, challenge other developers, and work your way
-            toward the top of the Knight Ranking System.
+          <p className="mt-5 max-w-md text-sm leading-7 text-[#5A6478]">
+            Train your skills, challenge other developers, and work your way toward the top of the Knight Ranking System.
           </p>
 
-          <div className="mt-10 space-y-4">
+          <div className="mt-8 space-y-3.5">
             {[
               "Practice algorithmic challenges",
               "Prepare for competitive tournaments",
-              "Build your coding reputation",
+              "Build your verified coding reputation",
             ].map((feature) => (
               <div key={feature} className="flex items-center gap-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30">
-                  <Check size={14} />
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]">
+                  <Check size={13} />
                 </span>
-                <span className="text-sm text-[#e0e4dc]">{feature}</span>
+                <span className="text-sm font-medium text-[#0A0E1A]">{feature}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between gap-3 border-t border-white/10 pt-5 text-[10px] font-mono text-[#788874]">
+        <div className="flex items-center justify-between gap-3 border-t border-[#E5E7EB] pt-5 text-xs font-mono text-[#5A6478]">
           <span>THINK. SOLVE. COMPETE.</span>
-          <span>KBZ · ACCOUNT REGISTRATION</span>
+          <span>KNIGHTZONE REGISTRATION</span>
         </div>
       </aside>
 
       {/* Registration section */}
-      <section className="flex min-h-screen flex-col bg-[#0c0f0a] px-5 py-6 sm:px-10 lg:px-12 xl:px-20">
+      <section className="flex min-h-screen flex-col bg-[#F4F5F8] px-5 py-6 sm:px-10 lg:px-12 xl:px-20">
         <header className="flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <Swords size={23} className="text-[#c5ff55]" />
-            <span className="text-sm font-black tracking-[0.12em] text-white">
-              KNIGHT<span className="text-[#c5ff55]">ZONE</span>
+            <span className="font-heading text-xl font-black tracking-tight text-[#0A0E1A]">
+              KNIGHT<span className="text-[#E5322D]">ZONE</span>
             </span>
           </Link>
 
-          <div className="ml-auto flex items-center gap-3">
-            <ThemeToggle className="h-8 w-8 sm:h-9 sm:w-9" />
-            <div className="text-xs text-[#788874]">
-              Already a member?{" "}
-              <Link
-                to="/login"
-                className="font-bold text-[#c5ff55] hover:underline"
-              >
-                Sign in
-              </Link>
-            </div>
+          <div className="ml-auto text-xs text-[#5A6478]">
+            Already a member?{" "}
+            <Link to="/login" className="font-semibold text-[#E5322D] hover:underline">
+              Sign in
+            </Link>
           </div>
         </header>
 
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mx-auto my-auto w-full max-w-[540px] py-10"
+          className="mx-auto my-8 w-full max-w-[540px] rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-sm"
         >
-          <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#161a14] text-[#c5ff55] shadow-lg">
+          <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
             <UserRound size={22} />
           </div>
 
-          <p className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-[#c5ff55]">
+          <p className="text-xs font-mono font-bold uppercase tracking-wider text-[#E5322D]">
             Create your profile
           </p>
 
-          <h2 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
-            Join the competition.
+          <h2 className="font-heading mt-2 text-2xl font-extrabold tracking-tight text-[#0A0E1A] sm:text-3xl">
+            Join the competition
           </h2>
 
-          <p className="mt-3 text-sm leading-6 text-[#aab1a1]">
+          <p className="mt-2 text-sm text-[#5A6478]">
             Tell us a little about yourself to get started.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
             {/* Account type */}
             <fieldset>
-              <legend className="mb-3 text-xs font-semibold text-[#aab1a1]">
+              <legend className="mb-2.5 text-xs font-semibold text-[#0A0E1A]">
                 Choose account type
               </legend>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {accountTypes.map((item) => {
                   const Icon = item.icon;
                   const selected = accountType === item.id;
@@ -282,29 +257,24 @@ const Register = () => {
                         setSuccessMessage("");
                       }}
                       aria-pressed={selected}
-                      className={`relative flex min-w-0 flex-col items-start rounded-xl border p-3 text-left transition sm:p-4 ${
+                      className={`relative flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
                         selected
-                          ? "border-[#c5ff55] bg-[#c5ff55]/10 ring-2 ring-[#c5ff55]/20 text-white"
-                          : "border-white/10 bg-[#161a14] text-[#aab1a1] hover:border-white/25"
+                          ? "border-[#E5322D] bg-[#FEF2F2] ring-2 ring-[#E5322D]/15"
+                          : "border-[#E5E7EB] bg-[#F8FAFC] hover:border-[#CBD5E1]"
                       }`}
                     >
                       <Icon
-                        size={19}
-                        className={
-                          selected ? "text-[#c5ff55]" : "text-[#788874]"
-                        }
+                        size={18}
+                        className={selected ? "text-[#E5322D]" : "text-[#5A6478]"}
                       />
-
-                      <span className="mt-3 text-xs font-bold text-white sm:text-sm">
+                      <span className="mt-2.5 text-xs font-bold text-[#0A0E1A]">
                         {item.title}
                       </span>
-
-                      <span className="mt-1 text-[10px] leading-4 text-[#788874]">
+                      <span className="mt-0.5 text-[11px] text-[#5A6478]">
                         {item.description}
                       </span>
-
                       {selected && (
-                        <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-[#c5ff55] text-[#0c0f0a]">
+                        <span className="absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#E5322D] text-white">
                           <Check size={10} />
                         </span>
                       )}
@@ -316,17 +286,13 @@ const Register = () => {
 
             {/* Name */}
             <div>
-              <label
-                htmlFor="name"
-                className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-              >
+              <label htmlFor="name" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
                 Full name
               </label>
-
               <div className="relative">
                 <UserRound
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="name"
@@ -344,17 +310,13 @@ const Register = () => {
 
             {/* Email */}
             <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-              >
+              <label htmlFor="email" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
                 Email address
               </label>
-
               <div className="relative">
                 <Mail
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="email"
@@ -373,19 +335,13 @@ const Register = () => {
             {/* Conditional organization field */}
             {accountType !== "Individual" && (
               <div>
-                <label
-                  htmlFor="organization"
-                  className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-                >
-                  {accountType === "Student"
-                    ? "College or university"
-                    : "Organization name"}
+                <label htmlFor="organization" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
+                  {accountType === "Student" ? "College or university" : "Organization name"}
                 </label>
-
                 <div className="relative">
                   <Building2
                     size={17}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                   />
                   <input
                     id="organization"
@@ -403,29 +359,18 @@ const Register = () => {
                     className={inputClass}
                   />
                 </div>
-
-                {accountType === "Organization" && (
-                  <p className="mt-2 text-[11px] leading-5 text-[#788874]">
-                    Organization ID creation and invitations will be handled
-                    through the organization onboarding workflow.
-                  </p>
-                )}
               </div>
             )}
 
             {/* Password */}
             <div>
-              <label
-                htmlFor="password"
-                className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-              >
+              <label htmlFor="password" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
                 Password
               </label>
-
               <div className="relative">
                 <LockKeyhole
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="password"
@@ -443,33 +388,33 @@ const Register = () => {
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#788874] hover:text-[#c5ff55]"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5A6478] hover:text-[#E5322D]"
                 >
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
 
               {formData.password && (
-                <div className="mt-3">
+                <div className="mt-2.5">
                   <div className="flex gap-1.5">
                     {[1, 2, 3, 4].map((level) => (
                       <div
                         key={level}
-                        className={`h-1 flex-1 rounded-full ${
+                        className={`h-1.5 flex-1 rounded-full ${
                           strength.score >= level
                             ? strength.score <= 1
-                              ? "bg-rose-500"
+                              ? "bg-[#DC2626]"
                               : strength.score === 2
-                              ? "bg-amber-500"
+                              ? "bg-[#D97706]"
                               : strength.score === 3
-                              ? "bg-lime-500"
-                              : "bg-[#c5ff55]"
-                            : "bg-white/10"
+                              ? "bg-[#2563EB]"
+                              : "bg-[#059669]"
+                            : "bg-[#E5E7EB]"
                         }`}
                       />
                     ))}
                   </div>
-                  <p className="mt-1.5 text-[10px] font-mono text-[#788874]">
+                  <p className="mt-1 text-[11px] font-mono text-[#5A6478]">
                     Password strength: {strength.label}
                   </p>
                 </div>
@@ -478,17 +423,13 @@ const Register = () => {
 
             {/* Confirm password */}
             <div>
-              <label
-                htmlFor="confirmPassword"
-                className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-              >
+              <label htmlFor="confirmPassword" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
                 Confirm password
               </label>
-
               <div className="relative">
                 <LockKeyhole
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="confirmPassword"
@@ -503,30 +444,20 @@ const Register = () => {
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    setShowConfirmPassword((visible) => !visible)
-                  }
-                  aria-label={
-                    showConfirmPassword
-                      ? "Hide confirmation password"
-                      : "Show confirmation password"
-                  }
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#788874] hover:text-[#c5ff55]"
+                  onClick={() => setShowConfirmPassword((visible) => !visible)}
+                  aria-label={showConfirmPassword ? "Hide confirmation password" : "Show confirmation password"}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5A6478] hover:text-[#E5322D]"
                 >
-                  {showConfirmPassword ? (
-                    <EyeOff size={17} />
-                  ) : (
-                    <Eye size={17} />
-                  )}
+                  {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
 
               {formData.confirmPassword && (
                 <p
-                  className={`mt-2 text-[11px] font-mono ${
+                  className={`mt-1.5 text-[11px] font-mono ${
                     formData.password === formData.confirmPassword
-                      ? "text-[#c5ff55]"
-                      : "text-rose-400"
+                      ? "text-[#059669]"
+                      : "text-[#DC2626]"
                   }`}
                 >
                   {formData.password === formData.confirmPassword
@@ -543,29 +474,21 @@ const Register = () => {
                 name="acceptedTerms"
                 checked={formData.acceptedTerms}
                 onChange={handleChange}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[#c5ff55]"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#E5322D]"
               />
-              <span className="text-xs leading-5 text-[#aab1a1]">
-                I agree to the platform's competition rules and community
-                guidelines.
+              <span className="text-xs leading-5 text-[#5A6478]">
+                I agree to the platform's competition rules and community guidelines.
               </span>
             </label>
 
-            {/* Feedback */}
             {error && (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs leading-5 text-rose-400"
-              >
+              <p role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]">
                 {error}
               </p>
             )}
 
             {successMessage && (
-              <p
-                role="status"
-                className="rounded-xl border border-[#c5ff55]/30 bg-[#c5ff55]/10 p-3 text-xs leading-5 text-[#c5ff55]"
-              >
+              <p role="status" className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs text-[#065F46]">
                 {successMessage}
               </p>
             )}
@@ -573,7 +496,7 @@ const Register = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-5 py-3.5 text-sm font-black uppercase tracking-wider text-[#14170f] shadow-md shadow-[#c5ff55]/20 transition hover:bg-[#d5ff83] focus:outline-none focus:ring-4 focus:ring-[#c5ff55]/30 disabled:opacity-75 disabled:cursor-not-allowed"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#D32F2F] disabled:opacity-75 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <>
@@ -589,9 +512,9 @@ const Register = () => {
           </form>
         </motion.div>
 
-        <footer className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-4 text-[10px] font-mono text-[#788874]">
+        <footer className="flex flex-wrap justify-between gap-2 border-t border-[#E5E7EB] pt-4 text-xs text-[#5A6478]">
           <span>© Knight Battle Zone</span>
-          <Link to="/" className="hover:text-[#c5ff55]">
+          <Link to="/" className="hover:text-[#E5322D]">
             Back to home
           </Link>
         </footer>

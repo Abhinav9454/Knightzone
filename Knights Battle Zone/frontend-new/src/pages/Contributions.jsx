@@ -2,25 +2,15 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   GitPullRequest,
-  Sparkles,
   Trophy,
-  Award,
   Plus,
   CheckCircle2,
-  Clock,
   Code2,
-  FileText,
-  AlertCircle,
-  HelpCircle,
-  Star,
   ChevronRight,
-  ShieldCheck,
   Send,
-  Users,
 } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 import { contributionsApi } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 
 const CONTRIBUTION_TYPES = [
   {
@@ -45,103 +35,85 @@ const CONTRIBUTION_TYPES = [
     type: "TEST_CASE_REPORT",
     name: "Edge-case Bug Bounty",
     points: "+30 pts",
-    desc: "Submit corner test cases that break accepted or sub-optimal O(N^2) submissions.",
+    desc: "Submit corner test cases that break accepted or sub-optimal O(N²) submissions.",
   },
 ];
 
-const SAMPLE_LEADERBOARD = [
-  { rank: 1, name: "Harsh Vardhan", points: 2840, approvedCount: 24, badge: "Master Contributor" },
-  { rank: 2, name: "Aman Singhal", points: 2190, approvedCount: 18, badge: "Problem Architect" },
-  { rank: 3, name: "Divya Nambiar", points: 1950, approvedCount: 15, badge: "Editorial Master" },
-  { rank: 4, name: "Tanmay Deshmukh", points: 1480, approvedCount: 11, badge: "Senior Contributor" },
-  { rank: 5, name: "Shreya Ghoshal", points: 1120, approvedCount: 8, badge: "Contributor" },
-];
-
 export default function Contributions() {
-  const { user, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
+  const { user } = useAuth();
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [activeTab, setActiveTab] = useState("overview");
 
-  const [leaderboard, setLeaderboard] = useState(SAMPLE_LEADERBOARD);
-  const [activeTab, setActiveTab] = useState("overview"); // "overview" | "submit" | "history"
-
-  // Problem Submission Form State
   const [problemTitle, setProblemTitle] = useState("");
   const [difficulty, setDifficulty] = useState("Medium");
   const [category, setCategory] = useState("Dynamic Programming");
   const [description, setDescription] = useState("");
-  const [constraints, setConstraints] = useState("1 <= N <= 10^5\n1 <= A[i] <= 10^9");
-  const [sampleInput, setSampleInput] = useState("5\n1 2 3 4 5");
-  const [sampleOutput, setSampleOutput] = useState("15");
+  const [constraints, setConstraints] = useState("");
+  const [sampleInput, setSampleInput] = useState("");
+  const [sampleOutput, setSampleOutput] = useState("");
   const [solutionCode, setSolutionCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
-  // My Contributions State
-  const [myContributions, setMyContributions] = useState([
-    {
-      id: 1,
-      title: "Knight Tour Minimum Teleport Moves",
-      type: "Problem Authoring",
-      date: "3 days ago",
-      status: "APPROVED",
-      points: 100,
-    },
-    {
-      id: 2,
-      title: "Binary Tree Maximum Path Sum Hint #2",
-      type: "Hint Contribution",
-      date: "1 week ago",
-      status: "APPROVED",
-      points: 25,
-    },
-    {
-      id: 3,
-      title: "Bit Manipulation XOR Subarray Edge Case",
-      type: "Test Case Bounty",
-      date: "2 weeks ago",
-      status: "PENDING_REVIEW",
-      points: 30,
-    },
-  ]);
+  const [myContributions, setMyContributions] = useState([]);
 
   useEffect(() => {
     contributionsApi
       .getLeaderboard(10)
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setLeaderboard(
             data.map((d, i) => ({
               rank: i + 1,
               name: d.userName || d.name || `Knight #${i + 1}`,
-              points: d.points || (2500 - i * 200),
-              approvedCount: d.approvedCount || (20 - i),
-              badge: i < 3 ? "Master Contributor" : "Contributor",
+              points: d.points ?? 0,
+              approvedCount: d.approvedCount ?? 0,
             }))
           );
         }
       })
-      .catch(() => null);
-  }, []);
+      .catch(() => setLeaderboard([]));
 
-  const handleSubmitProblem = (e) => {
+    if (user?.id) {
+      contributionsApi
+        .getUserHistory(user.id)
+        .then((hist) => {
+          if (Array.isArray(hist)) setMyContributions(hist);
+        })
+        .catch(() => setMyContributions([]));
+    }
+  }, [user?.id]);
+
+  const handleSubmitProblem = async (e) => {
     e.preventDefault();
     if (!problemTitle.trim() || !description.trim()) return;
 
-    setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setSubmitSuccess(true);
+    try {
+      setIsSubmitting(true);
+      const created = await contributionsApi.addContribution({
+        type: "PROBLEM_SUBMISSION",
+        title: problemTitle.trim(),
+        difficulty,
+        category,
+        description: description.trim(),
+        constraints,
+        sampleInput,
+        sampleOutput,
+        solutionCode,
+      });
 
-      setMyContributions([
-        {
+      setSubmitSuccess(true);
+      setMyContributions((prev) => [
+        created || {
           id: Date.now(),
-          title: problemTitle,
+          title: problemTitle.trim(),
           type: "Problem Authoring",
           date: "Just now",
           status: "PENDING_REVIEW",
           points: 100,
         },
-        ...myContributions,
+        ...prev,
       ]);
 
       setTimeout(() => {
@@ -150,46 +122,55 @@ export default function Contributions() {
         setProblemTitle("");
         setDescription("");
         setSolutionCode("");
-      }, 1500);
-    }, 1000);
+      }, 1400);
+    } catch (err) {
+      setSubmitError(err?.response?.data?.message || "Failed to submit challenge to backend.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
-    <div className={`min-h-screen px-4 py-8 sm:px-6 lg:px-10 ${isNight ? "bg-[#0c0f0a] text-white" : "bg-[#f8faf6] text-slate-900"}`}>
-      <div className="mx-auto max-w-7xl">
-        {/* Header Banner */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/10 pb-6">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/30 px-3 py-1 text-xs font-black uppercase tracking-wider text-[#c5ff55] mb-2">
-              <GitPullRequest size={14} />
-              Open Community Problem Creator & Bounty Studio
+    <div className="min-h-screen bg-[#F4F5F8] px-4 py-8 text-[#0A0E1A] sm:px-8">
+      <div className="mx-auto max-w-6xl">
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-[#E5E7EB] pb-6">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-white text-[#2C3E50]">
+              <GitPullRequest size={22} />
             </div>
-            <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
-              Community <span className="text-[#c5ff55]">Contributions</span>
-            </h1>
-            <p className="mt-1 text-xs sm:text-sm text-[#8f9d8a]">
-              Author new contest problems, write verified editorials, submit edge test cases, and earn official Knightzone Author Badges.
-            </p>
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#E5322D]">
+                Community Problem Studio
+              </span>
+              <h1 className="font-heading mt-2 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0A0E1A]">
+                Community Contributions
+              </h1>
+              <p className="mt-1 text-sm text-[#5A6478]">
+                Author contest problems, write verified editorials, submit edge test cases, and earn author reputation.
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
+              type="button"
               onClick={() => setActiveTab("submit")}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] shadow-md shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#D32F2F] transition"
             >
-              <Plus size={16} /> Author a Problem
+              <Plus size={15} /> Author a Problem
             </button>
             <Link
               to="/problems"
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:border-[#E5322D] transition"
             >
-              <Code2 size={14} className="text-[#c5ff55]" /> Browse Problem Set
+              <Code2 size={14} className="text-[#2980B9]" /> Browse Problems
             </Link>
           </div>
-        </div>
+        </header>
 
-        {/* Tab Navigation */}
-        <div className="mt-6 flex items-center gap-2 border-b border-white/10 pb-4">
+        {/* Tabs */}
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           {[
             { id: "overview", label: "Overview & Reputation" },
             { id: "submit", label: "Author New Challenge" },
@@ -197,11 +178,12 @@ export default function Contributions() {
           ].map((tab) => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
                 activeTab === tab.id
-                  ? "bg-[#c5ff55] text-[#14170f] shadow-md shadow-[#c5ff55]/20"
-                  : "bg-white/5 text-[#aab1a1] hover:text-white"
+                  ? "bg-[#E5322D] text-white shadow-2xs"
+                  : "border border-[#E5E7EB] bg-white text-[#5A6478] hover:text-[#0A0E1A]"
               }`}
             >
               {tab.label}
@@ -209,36 +191,38 @@ export default function Contributions() {
           ))}
         </div>
 
-        {/* TAB 1: OVERVIEW & REPUTATION */}
+        {/* TAB 1: OVERVIEW */}
         {activeTab === "overview" && (
-          <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left: Contribution Tiers (lg:col-span-7) */}
-            <div className="lg:col-span-7 space-y-6">
-              <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl">
-                <h3 className="text-base font-black text-white mb-2">Contribution Perks & Bounty Tiers</h3>
-                <p className="text-xs text-[#8f9d8a] mb-6">
-                  Every accepted contribution gives you verified author credits on the problem page, permanent reputation points, and campus badge tier boosts.
+          <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7">
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A] mb-1">
+                  Contribution Perks &amp; Bounty Tiers
+                </h3>
+                <p className="text-xs text-[#5A6478] mb-5">
+                  Accepted contributions earn verified author credits, reputation points, and profile badges.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {CONTRIBUTION_TYPES.map((type) => (
                     <div
                       key={type.type}
-                      className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 flex flex-col justify-between"
+                      className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-black text-white">{type.name}</span>
-                          <span className="text-[10px] font-black text-[#c5ff55] bg-[#c5ff55]/15 border border-[#c5ff55]/30 px-2 py-0.5 rounded">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-bold text-[#0A0E1A]">{type.name}</span>
+                          <span className="text-[10px] font-mono font-bold text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 rounded-full shrink-0">
                             {type.points}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#8f9d8a] leading-relaxed">{type.desc}</p>
+                        <p className="text-xs text-[#5A6478] leading-relaxed">{type.desc}</p>
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => setActiveTab("submit")}
-                        className="mt-4 inline-flex items-center gap-1 text-[11px] font-bold text-[#c5ff55] hover:underline"
+                        className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#E5322D] hover:underline"
                       >
                         Contribute <ChevronRight size={13} />
                       </button>
@@ -248,41 +232,50 @@ export default function Contributions() {
               </div>
             </div>
 
-            {/* Right: Top Contributors Leaderboard (lg:col-span-5) */}
-            <div className="lg:col-span-5 space-y-6">
-              <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#c5ff55] mb-2">
-                  <Trophy size={14} /> Top Authors & Architects
+            <div className="lg:col-span-5">
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#D97706] mb-1">
+                  <Trophy size={14} /> Top Authors &amp; Architects
                 </div>
-                <h3 className="text-base font-black text-white mb-4">Community Honor Roll</h3>
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A] mb-4">
+                  Community Honor Roll
+                </h3>
 
-                <div className="divide-y divide-white/5 space-y-2">
-                  {leaderboard.map((author) => (
-                    <div key={author.rank} className="pt-2 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
-                            author.rank === 1
-                              ? "bg-[#c5ff55] text-[#14170f]"
-                              : author.rank === 2
-                              ? "bg-slate-300 text-slate-900"
-                              : "bg-white/10 text-white"
-                          }`}
-                        >
-                          #{author.rank}
-                        </span>
+                <div className="divide-y divide-[#E5E7EB]">
+                  {leaderboard.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-[#5A6478]">
+                      No contributor rankings recorded yet.
+                    </p>
+                  ) : (
+                    leaderboard.map((author) => (
+                      <div key={author.rank} className="py-3 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-mono font-bold ${
+                              author.rank === 1
+                                ? "bg-[#D97706] text-white"
+                                : author.rank === 2
+                                ? "bg-[#64748B] text-white"
+                                : "bg-[#F4F5F8] text-[#0A0E1A]"
+                            }`}
+                          >
+                            #{author.rank}
+                          </span>
 
-                        <div>
-                          <span className="text-xs font-black text-white block">{author.name}</span>
-                          <span className="text-[10px] text-[#788874]">{author.approvedCount} approved challenges</span>
+                          <div>
+                            <span className="text-xs font-bold text-[#0A0E1A] block">{author.name}</span>
+                            <span className="text-[11px] text-[#5A6478]">
+                              {author.approvedCount} approved challenges
+                            </span>
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="text-right">
-                        <span className="font-mono text-xs font-black text-[#c5ff55]">{author.points} pts</span>
+                        <span className="font-mono text-xs font-bold text-[#059669]">
+                          {author.points} pts
+                        </span>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </div>
@@ -291,41 +284,59 @@ export default function Contributions() {
 
         {/* TAB 2: AUTHOR NEW PROBLEM */}
         {activeTab === "submit" && (
-          <div className="mt-8 rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl max-w-4xl">
-            <div className="border-b border-white/10 pb-4 mb-6">
-              <h2 className="text-lg font-black text-white">Author a New Algorithmic Challenge</h2>
-              <p className="text-xs text-[#8f9d8a]">Submit a complete problem with test cases for peer and moderator review.</p>
+          <div className="mt-6 rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-2xs max-w-4xl">
+            <div className="border-b border-[#E5E7EB] pb-4 mb-6">
+              <h2 className="font-heading text-lg font-bold text-[#0A0E1A]">
+                Author a New Algorithmic Challenge
+              </h2>
+              <p className="text-xs text-[#5A6478]">
+                Submit a complete problem with test cases for editorial review.
+              </p>
             </div>
 
             {submitSuccess ? (
               <div className="text-center py-12 space-y-3">
-                <CheckCircle2 size={48} className="mx-auto text-[#c5ff55]" />
-                <h3 className="text-xl font-black text-white">Problem Submitted Successfully!</h3>
-                <p className="text-xs text-[#8f9d8a]">
-                  Our editorial panel will review your challenge within 48 hours. You will receive +100 author points upon approval.
+                <CheckCircle2 size={44} className="mx-auto text-[#059669]" />
+                <h3 className="font-heading text-xl font-bold text-[#0A0E1A]">
+                  Problem Submitted Successfully!
+                </h3>
+                <p className="text-xs text-[#5A6478]">
+                  Our editorial panel will review your challenge within 48 hours.
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmitProblem} className="space-y-4 text-xs">
+                {submitError && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+                    <span>{submitError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSubmitError("")}
+                      className="font-bold hover:underline shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Challenge Title</label>
+                  <label className="text-[#0A0E1A] font-semibold block mb-1.5">Challenge Title</label>
                   <input
                     type="text"
                     required
                     value={problemTitle}
                     onChange={(e) => setProblemTitle(e.target.value)}
                     placeholder="e.g. Subarray XOR Minimum Operations"
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-[#788874] font-bold block mb-1">Difficulty</label>
+                    <label className="text-[#0A0E1A] font-semibold block mb-1.5">Difficulty</label>
                     <select
                       value={difficulty}
                       onChange={(e) => setDifficulty(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:outline-none"
                     >
                       <option value="Easy">Easy (800 - 1200 ELO)</option>
                       <option value="Medium">Medium (1300 - 1800 ELO)</option>
@@ -334,84 +345,87 @@ export default function Contributions() {
                   </div>
 
                   <div>
-                    <label className="text-[#788874] font-bold block mb-1">Algorithmic Category</label>
+                    <label className="text-[#0A0E1A] font-semibold block mb-1.5">Algorithmic Category</label>
                     <select
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:outline-none"
                     >
                       <option value="Dynamic Programming">Dynamic Programming</option>
-                      <option value="Graph Theory & Trees">Graph Theory & Trees</option>
-                      <option value="Arrays & Two Pointers">Arrays & Two Pointers</option>
+                      <option value="Graph Theory & Trees">Graph Theory &amp; Trees</option>
+                      <option value="Arrays & Two Pointers">Arrays &amp; Two Pointers</option>
                       <option value="Bit Manipulation">Bit Manipulation</option>
-                      <option value="Strings & Tries">Strings & Tries</option>
+                      <option value="Strings & Tries">Strings &amp; Tries</option>
                     </select>
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Problem Statement (Markdown)</label>
+                  <label className="text-[#0A0E1A] font-semibold block mb-1.5">
+                    Problem Statement (Markdown)
+                  </label>
                   <textarea
                     rows={5}
                     required
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Describe the problem, input format, output format, and story context..."
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-3 text-white focus:border-[#c5ff55] focus:outline-none"
+                    placeholder="Describe the problem, input format, output format..."
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Constraints</label>
+                  <label className="text-[#0A0E1A] font-semibold block mb-1.5">Constraints</label>
                   <textarea
                     rows={2}
                     value={constraints}
                     onChange={(e) => setConstraints(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2 font-mono text-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 font-mono">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono">
                   <div>
-                    <label className="text-[#788874] font-bold block mb-1 font-sans">Sample Input 0</label>
+                    <label className="text-[#0A0E1A] font-semibold block mb-1.5 font-sans">Sample Input 0</label>
                     <textarea
                       rows={3}
                       value={sampleInput}
                       onChange={(e) => setSampleInput(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                     />
                   </div>
-
                   <div>
-                    <label className="text-[#788874] font-bold block mb-1 font-sans">Sample Output 0</label>
+                    <label className="text-[#0A0E1A] font-semibold block mb-1.5 font-sans">Sample Output 0</label>
                     <textarea
                       rows={3}
                       value={sampleOutput}
                       onChange={(e) => setSampleOutput(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Official Reference Solution (C++ / Java / Python)</label>
+                  <label className="text-[#0A0E1A] font-semibold block mb-1.5">
+                    Reference Solution (C++ / Java / Python)
+                  </label>
                   <textarea
-                    rows={6}
+                    rows={5}
                     value={solutionCode}
                     onChange={(e) => setSolutionCode(e.target.value)}
                     placeholder="// Paste your optimal reference solution here..."
-                    className="w-full rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-[#1F2A3F] bg-[#131A2A] p-3 font-mono text-[#00E5A0] focus:outline-none"
                   />
                 </div>
 
-                <div className="pt-4 flex justify-end">
+                <div className="pt-3 flex justify-end">
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-2.5 font-black uppercase text-[#14170f] hover:bg-[#d5ff83] disabled:opacity-50 transition"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-6 py-2.5 font-semibold text-white hover:bg-[#D32F2F] disabled:opacity-50 transition"
                   >
                     <Send size={14} />
-                    {isSubmitting ? "Submitting Challenge..." : "Submit to Review Queue"}
+                    {isSubmitting ? "Submitting..." : "Submit to Review Queue"}
                   </button>
                 </div>
               </form>
@@ -419,36 +433,46 @@ export default function Contributions() {
           </div>
         )}
 
-        {/* TAB 3: MY SUBMISSION LOGS */}
+        {/* TAB 3: HISTORY */}
         {activeTab === "history" && (
-          <div className="mt-8 rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl">
-            <h2 className="text-lg font-black text-white mb-4">My Community Submissions & Status</h2>
+          <div className="mt-6 rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
+            <h2 className="font-heading text-lg font-bold text-[#0A0E1A] mb-4">
+              My Community Submissions &amp; Status
+            </h2>
 
-            <div className="divide-y divide-white/5 space-y-3">
-              {myContributions.map((item) => (
-                <div key={item.id} className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-white">{item.title}</span>
-                      <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] text-[#788874]">{item.type}</span>
+            <div className="divide-y divide-[#E5E7EB]">
+              {myContributions.length === 0 ? (
+                <p className="py-10 text-center text-xs text-[#5A6478]">
+                  You have not submitted any community challenges yet.
+                </p>
+              ) : (
+                myContributions.map((item) => (
+                  <div key={item.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#0A0E1A]">{item.title}</span>
+                        <span className="rounded-full bg-[#F4F5F8] border border-[#E5E7EB] px-2.5 py-0.5 text-[10px] font-medium text-[#5A6478]">
+                          {item.type}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-[#5A6478]">Submitted {item.date || "Recently"}</span>
                     </div>
-                    <span className="text-[10px] text-[#8f9d8a]">Submitted {item.date}</span>
-                  </div>
 
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs font-bold text-[#c5ff55]">+{item.points} pts</span>
-                    <span
-                      className={`rounded-xl px-2.5 py-1 text-[10px] font-black uppercase ${
-                        item.status === "APPROVED"
-                          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                          : "bg-amber-400/15 text-amber-300 border border-amber-400/30"
-                      }`}
-                    >
-                      {item.status}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs font-bold text-[#059669]">+{item.points ?? 100} pts</span>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          item.status === "APPROVED"
+                            ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                            : "bg-amber-50 text-[#B45309] border-amber-200"
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         )}

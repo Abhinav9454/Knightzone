@@ -77,6 +77,9 @@ public class DataInitializer implements CommandLineRunner {
     @Value("${app.problem-set.seed-count:500}")
     private int coreProblemSetSeedCount;
 
+    @Value("${app.seed.enabled:false}")
+    private boolean seedEnabled;
+
     @Override
     public void run(String... args) throws Exception {
         // Ensure role column supports new roles (legacy DB may still use ENUM(STUDENT,ADMIN)).
@@ -176,7 +179,11 @@ public class DataInitializer implements CommandLineRunner {
             logger.debug("public_user_id NOT NULL migration skipped: {}", e.getMessage());
         }
 
-        seedLongTermQuizzesAndContests();
+        if (seedEnabled) {
+            seedLongTermQuizzesAndContests();
+        } else {
+            logger.info("Automatic dummy/seed data initialization is disabled (app.seed.enabled=false).");
+        }
     }
 
     private void seedLongTermQuizzesAndContests() {
@@ -996,19 +1003,15 @@ public class DataInitializer implements CommandLineRunner {
                 user.setRole(role);
                 updated = true;
             }
-            if (!password.isBlank() && !passwordEncoder.matches(password, user.getPassword())) {
-                user.setPassword(passwordEncoder.encode(password));
-                updated = true;
-            }
             if (user.getEmailVerified() == null || !user.getEmailVerified()) {
                 user.setEmailVerified(true);
                 updated = true;
             }
             if (updated) {
                 userRepository.save(user);
-                logger.info("Updated existing user {} to {} role and synchronized password.", normalizedEmail, role);
+                logger.info("Ensured {} role for existing bootstrap account {}.", role, normalizedEmail);
             } else {
-                logger.info("{} account already exists with {} role: {}", role, role, normalizedEmail);
+                logger.info("{} account already exists: {}", role, normalizedEmail);
             }
         } else {
             User user = new User();
@@ -1024,15 +1027,6 @@ public class DataInitializer implements CommandLineRunner {
             userRepository.save(user);
             logger.info("{} user created: {}", role, normalizedEmail);
         }
-
-        // Strict isolation: Demote any other accounts with ADMIN role to USER
-        userRepository.findAll().forEach(u -> {
-            if (u.getRole() == Role.ADMIN && !u.getEmail().equalsIgnoreCase(normalizedEmail)) {
-                u.setRole(Role.USER);
-                userRepository.save(u);
-                logger.warn("Demoted non-designated admin user {} to USER role.", u.getEmail());
-            }
-        });
     }
 }
 

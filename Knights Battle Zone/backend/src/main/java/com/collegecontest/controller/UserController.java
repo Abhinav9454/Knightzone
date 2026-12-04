@@ -3,28 +3,40 @@ package com.collegecontest.controller;
 import com.collegecontest.dto.UserDTO;
 import com.collegecontest.duel.dto.DuelLeaderboardEntryDTO;
 import com.collegecontest.duel.service.DuelService;
+import com.collegecontest.model.QuizAttempt;
 import com.collegecontest.model.Role;
+import com.collegecontest.model.Submission;
 import com.collegecontest.model.User;
+import com.collegecontest.repository.QuizAttemptRepository;
+import com.collegecontest.repository.RefreshTokenRepository;
+import com.collegecontest.repository.SubmissionRepository;
 import com.collegecontest.repository.UserRepository;
 import com.collegecontest.service.UserPublicIdService;
 import com.collegecontest.util.UploadValidationUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RestController
@@ -43,23 +55,41 @@ public class UserController {
     private final DuelService duelService;
     private final PasswordEncoder passwordEncoder;
     private final UserPublicIdService userPublicIdService;
+    private final SubmissionRepository submissionRepository;
+    private final QuizAttemptRepository quizAttemptRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
 
     public UserController(
             UserRepository userRepository,
             DuelService duelService,
             PasswordEncoder passwordEncoder,
-            UserPublicIdService userPublicIdService) {
+            UserPublicIdService userPublicIdService,
+            ObjectProvider<SubmissionRepository> submissionRepositoryProvider,
+            ObjectProvider<QuizAttemptRepository> quizAttemptRepositoryProvider,
+            ObjectProvider<RefreshTokenRepository> refreshTokenRepositoryProvider) {
         this.userRepository = userRepository;
         this.duelService = duelService;
         this.passwordEncoder = passwordEncoder;
         this.userPublicIdService = userPublicIdService;
+        this.submissionRepository = submissionRepositoryProvider.getIfAvailable();
+        this.quizAttemptRepository = quizAttemptRepositoryProvider.getIfAvailable();
+        this.refreshTokenRepository = refreshTokenRepositoryProvider.getIfAvailable();
     }
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
-    public List<UserDTO> getAllUsers() {
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<UserDTO> getAllUsers(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size) {
         ensureAuthenticated();
-        return userRepository.findAll().stream().map(this::toUserDto).toList();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 500));
+        return userRepository
+                .findAll(PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "id")))
+                .getContent()
+                .stream()
+                .map(this::toUserDto)
+                .toList();
     }
 
     @GetMapping("/{id:\\d+}")
@@ -215,17 +245,76 @@ public class UserController {
         if (request == null || request.getConfirmText() == null || !"DELETE".equalsIgnoreCase(request.getConfirmText().trim())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Confirmation text must be DELETE");
         }
-        userRepository.deleteById(user.getId());
+        if (refreshTokenRepository != null) {
+            refreshTokenRepository.deleteByUserId(user.getId());
+        }
+        try {
+            userRepository.deleteById(user.getId());
+        } catch (DataIntegrityViolationException ex) {
+            // Retain historical integrity while erasing PII when FK constraints prevent hard delete
+            user.setName("Deleted User");
+            user.setUsername("deleted_" + user.getId());
+            user.setEmail("deleted+" + user.getId() + "@deleted.invalid");
+            user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+            user.setRole(Role.USER);
+            user.setAdminExpiresAt(null);
+            user.setPhone(null);
+            user.setBio(null);
+            user.setAvatarUrl(null);
+            user.setCollege(null);
+            user.setDepartment(null);
+            user.setLocation(null);
+            user.setTimezone(null);
+            user.setDateOfBirth(null);
+            user.setSkillsCsv(null);
+            user.setGithubUrl(null);
+            user.setLinkedinUrl(null);
+            user.setTwitterUrl(null);
+            user.setPortfolioUrl(null);
+            user.setEmailVerified(false);
+            user.setTwoFactorEnabled(false);
+            userRepository.save(user);
+        }
     }
 
     @GetMapping("/activity")
     @PreAuthorize("isAuthenticated()")
+    @Transactional(readOnly = true)
     public List<String> getActivity() {
         User user = currentUser();
-        return List.of(
-                "Profile updated at " + user.getUpdatedAt(),
-                "Account created at " + user.getCreatedAt(),
-                "Recent participation synced from contests");
+        record ActivityEvent(LocalDateTime occurredAt, String summary) {}
+
+        List<ActivityEvent> events = new ArrayList<>();
+        if (submissionRepository != null) {
+            List<Submission> submissions = submissionRepository
+                    .findByUserIdWithProblemAndContestOrderBySubmittedAtDesc(user.getId());
+            for (Submission sub : submissions.stream().limit(8).toList()) {
+                String problemTitle = sub.getProblem() != null && sub.getProblem().getTitle() != null
+                        ? sub.getProblem().getTitle()
+                        : "Problem";
+                events.add(new ActivityEvent(
+                        sub.getSubmittedAt(),
+                        "Submitted " + problemTitle + " (" + sub.getLanguage() + ") - " + sub.getStatus()));
+            }
+        }
+        if (quizAttemptRepository != null) {
+            List<QuizAttempt> attempts = quizAttemptRepository.findByUserId(user.getId());
+            for (QuizAttempt qa : attempts) {
+                String quizTitle = qa.getQuiz() != null && qa.getQuiz().getTitle() != null
+                        ? qa.getQuiz().getTitle()
+                        : "Quiz";
+                events.add(new ActivityEvent(
+                        qa.getSubmittedAt(),
+                        "Completed quiz \"" + quizTitle + "\" (" + qa.getScore() + "/" + qa.getTotalPoints() + ")"));
+            }
+        }
+
+        return events.stream()
+                .filter(e -> e.occurredAt() != null)
+                .sorted(Comparator.comparing(ActivityEvent::occurredAt).reversed())
+                .limit(10)
+                .map(ActivityEvent::summary)
+                .toList();
     }
 
     @GetMapping("/achievements")
@@ -250,10 +339,15 @@ public class UserController {
 
     @GetMapping("/peers")
     @PreAuthorize("isAuthenticated()")
-    public List<UserDTO> getPeers() {
+    public List<UserDTO> getPeers(@RequestParam(defaultValue = "50") int limit) {
         Long me = currentUserIdOrNull();
-        return userRepository.findAll().stream()
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        return userRepository
+                .findAll(PageRequest.of(0, safeLimit + 1, Sort.by(Sort.Direction.DESC, "rating")))
+                .getContent()
+                .stream()
                 .filter(user -> me == null || !user.getId().equals(me))
+                .limit(safeLimit)
                 .map(this::toPublicProfileDto)
                 .toList();
     }
@@ -301,7 +395,11 @@ public class UserController {
         UserDTO dto = toUserDto(user);
         dto.setEmail(null);
         dto.setPhone(null);
+        dto.setDateOfBirth(null);
+        dto.setAdminExpiresAt(null);
+        dto.setEmailVerified(null);
         dto.setPrivacyEmail(null);
+        dto.setPrivacyActivity(null);
         dto.setEmailNotifications(null);
         dto.setPushNotifications(null);
         dto.setTwoFactorEnabled(null);

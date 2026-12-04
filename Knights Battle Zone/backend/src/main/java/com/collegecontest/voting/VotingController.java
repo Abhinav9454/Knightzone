@@ -1,23 +1,26 @@
 package com.collegecontest.voting;
 
+import com.collegecontest.config.SecurityUtils;
+import com.collegecontest.repository.UserRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/votes")
 public class VotingController {
 
     private final VotingService votingService;
+    private final UserRepository userRepository;
 
-    public VotingController(VotingService votingService) {
+    public VotingController(VotingService votingService, UserRepository userRepository) {
         this.votingService = votingService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping
     public ResponseEntity<Void> vote(@RequestBody VoteRequest req) {
-        votingService.vote(req.getUserId(), req.getTargetType(), req.getTargetId(), req.getValue());
+        Long actingUserId = SecurityUtils.requireCurrentUser(userRepository).getId();
+        votingService.vote(actingUserId, req.getTargetType(), req.getTargetId(), req.getValue());
         return ResponseEntity.noContent().build();
     }
 

@@ -92,6 +92,9 @@ public class ContestServiceTest {
         when(c.getStartTime()).thenReturn(LocalDateTime.now());
         when(c.getEndTime()).thenReturn(LocalDateTime.now().plusHours(1));
         when(c.getDurationMinutes()).thenReturn(60);
+        when(c.getCreatedById()).thenReturn(10L);
+        when(c.getCreatedByName()).thenReturn("Creator");
+        when(c.getCreatedByPublicUserId()).thenReturn("PUB-10");
 
         Page<ContestRepository.ContestCardProjection> page = new PageImpl<>(List.of(c));
         when(contestRepository.findContestCards(PageRequest.of(0, 20))).thenReturn(page);
@@ -102,6 +105,11 @@ public class ContestServiceTest {
         assertNotNull(result);
         assertEquals(1, result.getTotalElements());
         assertEquals("Test Contest", result.getContent().get(0).getTitle());
+        assertNotNull(result.getContent().get(0).getCreatedBy());
+        assertEquals("Creator", result.getContent().get(0).getCreatedBy().getName());
+        assertNull(result.getContent().get(0).getCreatedBy().getEmail());
+        assertNull(result.getContent().get(0).getCreatedBy().getAdminExpiresAt());
+        assertNull(result.getContent().get(0).getCreatedBy().getRole());
     }
 
     @Test

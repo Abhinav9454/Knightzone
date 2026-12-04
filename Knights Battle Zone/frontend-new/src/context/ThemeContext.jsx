@@ -1,52 +1,32 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 
 const ThemeContext = createContext();
 
+/**
+ * Strict Light-Only Theme Provider.
+ * Preserves context signature (`theme`, `isNight`, `isDay`, `toggleTheme`)
+ * for backward compatibility while enforcing the crisp light-only SaaS theme.
+ */
 export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem("knightzone_theme");
-      if (saved === "light" || saved === "dark") return saved;
-      return "dark"; // Default to Night mode
-    } catch {
-      return "dark";
-    }
-  });
-
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "light") {
-      root.classList.add("light-mode");
-      root.classList.remove("dark");
-      root.setAttribute("data-theme", "light");
-    } else {
-      root.classList.remove("light-mode");
-      root.classList.add("dark");
-      root.setAttribute("data-theme", "dark");
-    }
-
+    root.classList.remove("dark", "light-mode");
+    root.setAttribute("data-theme", "light");
     try {
-      localStorage.setItem("knightzone_theme", theme);
-    } catch (e) {
-      console.warn("Could not save theme preference:", e);
+      localStorage.setItem("knightzone_theme", "light");
+    } catch {
+      // ignore storage restrictions
     }
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  };
-
-  const isNight = theme === "dark";
-  const isDay = theme === "light";
+  }, []);
 
   return (
     <ThemeContext.Provider
       value={{
-        theme,
-        setTheme,
-        toggleTheme,
-        isNight,
-        isDay,
+        theme: "light",
+        setTheme: () => {},
+        toggleTheme: () => {},
+        isNight: false,
+        isDay: true,
       }}
     >
       {children}

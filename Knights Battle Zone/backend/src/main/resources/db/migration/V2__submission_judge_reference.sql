@@ -1,17 +1,28 @@
 -- Persist async judge reference for non-blocking submission flow
 
--- First, ensure submissions table exists (in case JPA hasn't created it yet)
+-- First, ensure submissions table exists with the full Submission entity schema
 CREATE TABLE IF NOT EXISTS submissions (
     id BIGINT NOT NULL AUTO_INCREMENT,
-    user_id BIGINT NULL,
-    problem_id BIGINT NULL,
-    language VARCHAR(255) NULL,
-    code LONGTEXT NULL,
-    verdict VARCHAR(255) NULL,
-    created_at DATETIME(6) NULL,
-    updated_at DATETIME(6) NULL,
-    PRIMARY KEY (id)
-);
+    user_id BIGINT NOT NULL,
+    problem_id BIGINT NOT NULL,
+    code LONGTEXT NOT NULL,
+    language VARCHAR(255) NOT NULL,
+    status VARCHAR(255) NOT NULL,
+    output TEXT NULL,
+    judge_submission_id VARCHAR(80) NULL,
+    execution_time INT NULL,
+    time_taken_seconds INT NULL,
+    upset_multiplier DOUBLE NULL,
+    submitted_at DATETIME(6) NOT NULL,
+    readability_score DOUBLE NULL,
+    time_complexity VARCHAR(255) NULL,
+    space_complexity VARCHAR(255) NULL,
+    PRIMARY KEY (id),
+    KEY idx_sub_problem_status_time (problem_id, status, submitted_at, id),
+    KEY idx_sub_user_status (user_id, status),
+    KEY idx_sub_user_time (user_id, submitted_at),
+    KEY idx_sub_status_time_problem_user (status, submitted_at, problem_id, user_id)
+) ENGINE=InnoDB;
 
 SET @col_submissions_judge_submission_ref_exists := (
     SELECT COUNT(*)

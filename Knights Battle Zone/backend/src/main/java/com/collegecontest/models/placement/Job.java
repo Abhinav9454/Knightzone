@@ -2,6 +2,8 @@ package com.collegecontest.models.placement;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -41,6 +43,8 @@ public class Job {
     private LocalDateTime deadline;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 32)
     private Status status = Status.OPEN;
 
     @PrePersist

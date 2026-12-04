@@ -17,4 +17,15 @@ public class AnswerDTO {
 
     @Schema(description = "Selected option id")
     private Long selectedOption;
+
+    @Schema(description = "Server-graded correctness (response only)", accessMode = Schema.AccessMode.READ_ONLY)
+    private Boolean isCorrect;
+
+    @Schema(description = "Server-provided correct option id (response only)", accessMode = Schema.AccessMode.READ_ONLY)
+    private Long correctOptionId;
+
+    public AnswerDTO(Long questionId, Long selectedOption) {
+        this.questionId = questionId;
+        this.selectedOption = selectedOption;
+    }
 }

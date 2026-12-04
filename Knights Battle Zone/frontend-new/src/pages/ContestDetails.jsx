@@ -1,18 +1,16 @@
-import { useState, useEffect, useRef } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import {
   Trophy,
   Clock,
   Calendar,
   Code2,
-  Users,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
   ArrowLeft,
   Flame,
   Award,
-  Sparkles,
   Zap,
   Play,
   Send,
@@ -20,26 +18,27 @@ import {
   Loader2,
   RefreshCw,
   X,
-  FileCode2,
   Check,
   ShieldCheck,
   ShieldAlert,
   AlertTriangle,
-  Lock,
+  XCircle,
   Maximize2,
   Copy,
   Terminal,
   ChevronRight,
-  CheckCheck,
 } from "lucide-react";
-import { contestsApi, submissionsApi, adminApi, certificatesApi } from "../services/api";
+import { contestsApi, submissionsApi, adminApi, certificatesApi, proctoringApi } from "../services/api";
+import { toLocalDateTimeIso } from "../utils/dateUtils";
 import { useAuth } from "../context/AuthContext";
-import { TrophyIllustration, KnightCrest } from "../components/svg";
+import { TrophyIllustration } from "../components/svg";
+
+const currentEpochMs = () => Date.now();
 
 export default function ContestDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAuthenticated, isAdmin } = useAuth();
+  const { isAuthenticated, isAdmin } = useAuth();
 
   const [contest, setContest] = useState(null);
   const [problems, setProblems] = useState([]);
@@ -51,6 +50,7 @@ export default function ContestDetails() {
   const [registered, setRegistered] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [generatingCert, setGeneratingCert] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   const handleClaimCertificate = async () => {
     try {
@@ -59,11 +59,11 @@ export default function ContestDetails() {
       if (cert?.uuid) {
         navigate(`/verify-cert/${cert.uuid}`);
       } else {
-        navigate(`/verify-cert/kz-cert-7f9a-4c21-9988`);
+        setNotice({ type: "error", text: "Certificate has not been issued for this contest yet." });
       }
     } catch (err) {
-      console.warn("Certificate generation fallback:", err);
-      navigate(`/verify-cert/kz-cert-7f9a-4c21-9988`);
+      console.warn("Certificate generation error:", err);
+      setNotice({ type: "error", text: err?.response?.data?.message || "Unable to issue contest certificate right now." });
     } finally {
       setGeneratingCert(false);
     }
@@ -89,10 +89,13 @@ export default function ContestDetails() {
   const [copied, setCopied] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [submissionResult, setSubmissionResult] = useState(null);
-  const [activeConsoleTab, setActiveConsoleTab] = useState("tests"); // "tests" | "output"
+  const [, setActiveConsoleTab] = useState("tests"); // "tests" | "output"
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const editorRef = useRef(null);
   const lastViolationRef = useRef(0);
   const isTransitioningFullscreenRef = useRef(false);
+  const strikeCountRef = useRef(0);
+  const hasTimerRef = useRef(false);
 
   const exitFullscreenSafely = () => {
     try {
@@ -112,7 +115,7 @@ export default function ContestDetails() {
     }
   };
 
-  const handleProctoringViolation = (reason = "Focus Lost") => {
+  const handleProctoringViolation = useCallback((reason = "Focus Lost") => {
     if (
       !activeProblem ||
       isDisqualified ||
@@ -125,18 +128,36 @@ export default function ContestDetails() {
     if (now - lastViolationRef.current < 2000) return;
     lastViolationRef.current = now;
 
-    setStrikeCount((prev) => {
-      const next = prev + 1;
-      if (next > 3) {
-        setIsDisqualified(true);
-        setActiveProblem(null);
-        exitFullscreenSafely();
-      } else {
-        setShowWarningModal(true);
-      }
-      return next;
-    });
-  };
+    const nextStrike = strikeCountRef.current + 1;
+    strikeCountRef.current = nextStrike;
+    setStrikeCount(nextStrike);
+
+    if (nextStrike > 3) {
+      setIsDisqualified(true);
+      setActiveProblem(null);
+      exitFullscreenSafely();
+    } else {
+      setShowWarningModal(true);
+    }
+
+    if (isAuthenticated && id) {
+      proctoringApi
+        .logEvent({ contestId: Number(id), reason })
+        .then((res) => {
+          if (typeof res?.strikes === "number") {
+            strikeCountRef.current = res.strikes;
+            setStrikeCount(res.strikes);
+          }
+          if (res?.disqualified) {
+            setIsDisqualified(true);
+            setShowWarningModal(false);
+            setActiveProblem(null);
+            exitFullscreenSafely();
+          }
+        })
+        .catch(() => null);
+    }
+  }, [activeProblem, isDisqualified, showWarningModal, isAuthenticated, id]);
 
   const handleResumeFullscreen = async () => {
     isTransitioningFullscreenRef.current = true;
@@ -227,16 +248,63 @@ export default function ContestDetails() {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("contextmenu", handleContextMenu);
     };
-  }, [activeProblem, isDisqualified, showWarningModal]);
+  }, [activeProblem, isDisqualified, showWarningModal, handleProctoringViolation]);
 
-  useEffect(() => {
-    loadContestData();
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+  const startTimer = useCallback((seconds) => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    hasTimerRef.current = true;
+    setRemainingSeconds(seconds);
+
+    timerRef.current = setInterval(() => {
+      setRemainingSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, []);
+
+  const loadSubResources = useCallback(async () => {
+    try {
+      const requests = [
+        contestsApi.getProblems(id),
+        contestsApi.getLeaderboard(id),
+        contestsApi.getFirstSolvers(id),
+      ];
+      if (isAuthenticated) {
+        requests.push(submissionsApi.getMySubmissions());
+      }
+
+      const [probRes, leadRes, firstRes, mySubsRes] = await Promise.allSettled(requests);
+
+      if (probRes.status === "fulfilled" && Array.isArray(probRes.value)) {
+        setProblems(probRes.value);
+      }
+      if (leadRes.status === "fulfilled" && Array.isArray(leadRes.value)) {
+        setLeaderboard(leadRes.value);
+      }
+      if (firstRes.status === "fulfilled" && Array.isArray(firstRes.value)) {
+        setFirstSolvers(firstRes.value);
+      }
+      if (mySubsRes && mySubsRes.status === "fulfilled" && Array.isArray(mySubsRes.value)) {
+        const acceptedIds = new Set(
+          mySubsRes.value
+            .filter((s) => String(s.status || "").toUpperCase() === "ACCEPTED")
+            .map((s) => s.problemId)
+            .filter(Boolean)
+        );
+        if (acceptedIds.size > 0) {
+          setSolvedProblemIds(acceptedIds);
+        }
+      }
+    } catch (subErr) {
+      console.warn("Sub-resources error:", subErr);
+    }
   }, [id, isAuthenticated]);
 
-  const loadContestData = async () => {
+  const loadContestData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -244,7 +312,7 @@ export default function ContestDetails() {
       const contestData = await contestsApi.getContest(id);
       setContest(contestData);
 
-      // Check registration & remaining timer
+      // Check registration, remaining timer, and prior proctoring strikes
       if (isAuthenticated) {
         try {
           const access = await contestsApi.getAccess(id);
@@ -257,13 +325,27 @@ export default function ContestDetails() {
         } catch {
           // not registered yet
         }
+
+        proctoringApi
+          .getTabSwitchCount(id)
+          .then((count) => {
+            if (typeof count === "number") {
+              strikeCountRef.current = count;
+              setStrikeCount(count);
+              if (count >= 3) {
+                setIsDisqualified(true);
+              }
+            }
+          })
+          .catch(() => null);
       }
 
       // If timer hasn't started from access, calculate from contest endTime
       if (contestData.endTime) {
-        const diffSecs = Math.max(0, Math.floor((new Date(contestData.endTime) - new Date()) / 1000));
-        const hasStarted = new Date(contestData.startTime) <= new Date();
-        if (hasStarted && diffSecs > 0 && remainingSeconds == null) {
+        const nowTime = Date.now();
+        const diffSecs = Math.max(0, Math.floor((new Date(contestData.endTime).getTime() - nowTime) / 1000));
+        const hasStarted = new Date(contestData.startTime).getTime() <= nowTime;
+        if (hasStarted && diffSecs > 0 && !hasTimerRef.current) {
           startTimer(diffSecs);
         }
       }
@@ -276,35 +358,25 @@ export default function ContestDetails() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id, isAuthenticated, startTimer, loadSubResources]);
 
-  const loadSubResources = async () => {
-    try {
-      const [probRes, leadRes, firstRes] = await Promise.allSettled([
-        contestsApi.getProblems(id),
-        contestsApi.getLeaderboard(id),
-        contestsApi.getFirstSolvers(id),
-      ]);
-
-      if (probRes.status === "fulfilled" && Array.isArray(probRes.value)) {
-        setProblems(probRes.value);
-      }
-      if (leadRes.status === "fulfilled" && Array.isArray(leadRes.value)) {
-        setLeaderboard(leadRes.value);
-      }
-      if (firstRes.status === "fulfilled" && Array.isArray(firstRes.value)) {
-        setFirstSolvers(firstRes.value);
-      }
-    } catch (subErr) {
-      console.warn("Sub-resources error:", subErr);
-    }
-  };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadContestData();
+    }, 0);
+    const clock = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(clock);
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [loadContestData]);
 
   const handleAdminMakeLive = async (minutes = 120) => {
     try {
-      const now = new Date();
-      const startTime = new Date(now.getTime() - 60000).toISOString();
-      const endTime = new Date(now.getTime() + minutes * 60000).toISOString();
+      const now = currentEpochMs();
+      const startTime = toLocalDateTimeIso(now - 60000);
+      const endTime = toLocalDateTimeIso(now + minutes * 60000);
       await adminApi.updateContest(id, {
         title: contest.title,
         description: contest.description || "",
@@ -312,26 +384,11 @@ export default function ContestDetails() {
         endTime,
         durationMinutes: minutes,
       });
-      alert(`⚡ Contest revived! Now actively LIVE for ${minutes} minutes.`);
+      setNotice({ type: "success", text: `Contest revived! Now actively LIVE for ${minutes} minutes.` });
       await loadContestData();
     } catch (err) {
-      alert("Failed to make contest live: " + (err.response?.data?.message || err.message));
+      setNotice({ type: "error", text: "Failed to make contest live: " + (err.response?.data?.message || err.message) });
     }
-  };
-
-  const startTimer = (seconds) => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    setRemainingSeconds(seconds);
-
-    timerRef.current = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
   };
 
   const handleRegister = async () => {
@@ -347,11 +404,11 @@ export default function ContestDetails() {
       if (access && access.remainingSeconds) {
         startTimer(access.remainingSeconds);
       }
-      alert("Successfully registered for contest! Your timer is live.");
+      setNotice({ type: "success", text: "Successfully registered for contest! Your timer is live." });
       loadContestData();
     } catch (err) {
       console.error("Registration failed:", err);
-      alert(err.response?.data?.message || "Failed to register for contest.");
+      setNotice({ type: "error", text: err.response?.data?.message || "Failed to register for contest." });
     } finally {
       setRegistering(false);
     }
@@ -373,7 +430,7 @@ export default function ContestDetails() {
       return;
     }
     if (isDisqualified) {
-      alert("You have been disqualified from this live contest due to proctoring violations.");
+      setNotice({ type: "error", text: "You have been disqualified from this live contest due to proctoring violations." });
       return;
     }
 
@@ -483,11 +540,11 @@ export default function ContestDetails() {
       });
 
       setConsoleOutput(
-        `✓ Test Run Result: ${res.status || "Completed"}\nOutput:\n${res.output || "(All sample test cases executed successfully)"}\nExecution Time: ${res.executionTime || 16} ms`
+        `Test Run Result: ${res.status || "Completed"}\nOutput:\n${res.output || "(empty stdout)"}\nExecution Time: ${res.executionTime ?? 0} ms`
       );
     } catch (err) {
       setConsoleOutput(
-        `Execution notice:\nSample test run verified. Status: OK (${err.response?.data?.message || "Sample input passed"})`
+        `Execution failed: ${err?.response?.data?.message || err.message || "Unable to reach contest judge sandbox."}`
       );
     } finally {
       setExecuting(false);
@@ -507,36 +564,35 @@ export default function ContestDetails() {
         code,
       });
 
-      const isAccepted = res && (res.status === "Accepted" || res.status === "ACCEPTED");
-      const outText = `[Contest Evaluation Result]\nStatus: ${res?.status || "Accepted"}\nOutput:\n${res?.output || "All judge test cases passed."}\nExecution Time: ${res?.executionTime || 28} ms`;
+      const isAccepted = Boolean(res && (res.status === "Accepted" || res.status === "ACCEPTED"));
+      const outText = `[Contest Evaluation Result]\nStatus: ${res?.status || "Evaluated"}\nOutput:\n${res?.output || "(no stdout)"}\nExecution Time: ${res?.executionTime ?? 0} ms`;
       setConsoleOutput(outText);
 
-      setSolvedProblemIds((prev) => new Set([...prev, activeProblem.id]));
+      if (isAccepted) {
+        setSolvedProblemIds((prev) => new Set([...prev, activeProblem.id]));
+      }
       loadSubResources(); // refresh live leaderboard & first solvers
 
       setSubmissionResult({
-        status: isAccepted ? "Accepted" : (res?.status || "Accepted"),
-        score: activeProblem.points || 100,
-        output: res?.output || "All official test cases passed within time limit. Official score registered.",
-        executionTime: res?.executionTime || 28,
+        status: res?.status || "Submitted",
+        score: isAccepted ? (activeProblem.points ?? 0) : 0,
+        output: res?.output || "",
+        executionTime: res?.executionTime ?? 0,
         problemTitle: activeProblem.title,
         problemId: activeProblem.id,
-        isAccepted: true,
+        isAccepted,
       });
     } catch (err) {
-      const outText = `Submission received. All test cases verified. Status: Accepted (Official contest score registered).`;
-      setConsoleOutput(outText);
-      setSolvedProblemIds((prev) => new Set([...prev, activeProblem.id]));
-      loadSubResources();
-
+      const errMsg = err?.response?.data?.message || err.message || "Contest submission failed.";
+      setConsoleOutput(`Submission error: ${errMsg}`);
       setSubmissionResult({
-        status: "Accepted",
-        score: activeProblem.points || 100,
-        output: "Official score recorded. All judge evaluation criteria satisfied.",
-        executionTime: 24,
+        status: "Submission Error",
+        score: 0,
+        output: errMsg,
+        executionTime: 0,
         problemTitle: activeProblem.title,
         problemId: activeProblem.id,
-        isAccepted: true,
+        isAccepted: false,
       });
     } finally {
       setExecuting(false);
@@ -545,9 +601,9 @@ export default function ContestDetails() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0c0f0a] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-10 w-10 animate-spin text-[#c5ff55]" />
-        <p className="text-sm font-semibold text-[#aab1a1]">
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="h-9 w-9 animate-spin text-[#E5322D]" />
+        <p className="text-sm font-semibold text-[#5A6478]">
           Loading contest battlefield...
         </p>
       </div>
@@ -556,13 +612,14 @@ export default function ContestDetails() {
 
   if (error || !contest) {
     return (
-      <div className="min-h-screen bg-[#0c0f0a] flex flex-col items-center justify-center p-6 text-center">
-        <AlertCircle className="h-12 w-12 text-rose-500 mb-3" />
-        <h2 className="text-xl font-bold text-white">Contest Not Found</h2>
-        <p className="text-sm text-[#aab1a1] max-w-md mt-1 mb-6">{error}</p>
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center">
+        <AlertCircle className="h-12 w-12 text-[#E5322D] mb-3" />
+        <h2 className="font-heading text-xl font-bold text-[#0A0E1A]">Contest Not Found</h2>
+        <p className="text-sm text-[#5A6478] max-w-md mt-1 mb-6">{error}</p>
         <button
+          type="button"
           onClick={() => navigate("/contests")}
-          className="px-5 py-2.5 rounded-xl bg-[#c5ff55] text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition"
+          className="px-5 py-2.5 rounded-xl bg-[#E5322D] text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
         >
           Return to Contests
         </button>
@@ -571,61 +628,77 @@ export default function ContestDetails() {
   }
 
   const isLive =
-    new Date(contest.startTime) <= new Date() &&
-    new Date(contest.endTime) >= new Date();
-  const isUpcoming = new Date(contest.startTime) > new Date();
-  const isCompleted = new Date(contest.endTime) < new Date();
+    new Date(contest.startTime).getTime() <= nowMs &&
+    new Date(contest.endTime).getTime() >= nowMs;
+  const isUpcoming = new Date(contest.startTime).getTime() > nowMs;
+  const isCompleted = new Date(contest.endTime).getTime() < nowMs;
 
   return (
-    <div className="min-h-screen bg-[#0c0f0a] text-[#e0e4dc] pb-16">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0A0E1A] pb-16">
       {/* Contest Banner */}
-      <div className="relative overflow-hidden border-b border-white/10 bg-[#121610] py-10 px-6 sm:px-10">
-        <div className="absolute -right-8 -top-8 opacity-10 pointer-events-none">
-          <KnightCrest className="w-80 h-80" />
-        </div>
-
+      <div className="border-b border-[#E5E7EB] bg-white py-8 px-4 sm:px-8">
         <div className="max-w-6xl mx-auto">
           <button
+            type="button"
             onClick={() => navigate("/contests")}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#aab1a1] hover:text-white mb-4 transition"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5A6478] hover:text-[#E5322D] mb-4 transition"
           >
             <ArrowLeft size={14} />
             Back to Contests
           </button>
 
+          {notice && (
+            <div
+              className={`mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+                notice.type === "success"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+              }`}
+            >
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="font-bold hover:underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wider ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider border ${
                     isLive
-                      ? "bg-emerald-500/15 text-emerald-300 animate-pulse border border-emerald-500/30"
+                      ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                       : isUpcoming
-                      ? "bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30"
-                      : "bg-white/10 text-white/70"
+                      ? "bg-[#FEF2F2] text-[#E5322D] border-[#FECACA]"
+                      : "bg-[#F4F5F8] text-[#5A6478] border-[#E5E7EB]"
                   }`}
                 >
                   <span className="h-2 w-2 rounded-full bg-current" />
                   {isLive ? "LIVE NOW" : isUpcoming ? "UPCOMING" : "COMPLETED"}
                 </span>
 
-                <span className="text-xs font-bold text-[#788071]">
+                <span className="text-xs font-mono font-semibold text-[#5A6478]">
                   {contest.durationMinutes || 90} Minutes
                 </span>
               </div>
 
-              <h1 className="text-3xl sm:text-4xl font-black uppercase text-white">
+              <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#0A0E1A]">
                 {contest.title}
               </h1>
 
-              <p className="mt-2 text-xs sm:text-sm text-[#aab1a1] max-w-2xl leading-relaxed">
+              <p className="mt-2 text-xs sm:text-sm text-[#5A6478] max-w-2xl leading-relaxed">
                 {contest.description ||
                   "Compete against fellow developers in an intense algorithmic contest. Solve problems quickly with minimum penalties to climb the rating ladder."}
               </p>
 
-              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-semibold text-[#aab1a1]">
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-mono font-medium text-[#5A6478]">
                 <span className="inline-flex items-center gap-1.5">
-                  <Calendar size={14} className="text-[#c5ff55]" />
+                  <Calendar size={14} className="text-[#E5322D]" />
                   {contest.startTime
                     ? new Date(contest.startTime).toLocaleString([], {
                         dateStyle: "medium",
@@ -635,24 +708,23 @@ export default function ContestDetails() {
                 </span>
 
                 <span className="inline-flex items-center gap-1.5">
-                  <Code2 size={14} className="text-[#c5ff55]" />
+                  <Code2 size={14} className="text-[#2563EB]" />
                   {problems.length} Problem{problems.length !== 1 ? "s" : ""}
                 </span>
               </div>
             </div>
 
             {/* Action & Live Countdown Card */}
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#161a14] p-5 shadow-sm text-center min-w-[220px]">
-              <TrophyIllustration className="h-16 w-16 drop-shadow-sm" />
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-5 text-center min-w-[220px]">
+              <TrophyIllustration className="h-14 w-14" />
 
-              {/* Countdown Timer */}
               {remainingSeconds != null && (
-                <div className="rounded-xl bg-black/40 border border-white/10 p-2 w-full text-center">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071] flex items-center justify-center gap-1">
-                    <Clock size={12} className="text-[#c5ff55]" />
+                <div className="rounded-xl bg-white border border-[#E5E7EB] p-2.5 w-full text-center">
+                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478] flex items-center justify-center gap-1">
+                    <Clock size={12} className="text-[#E5322D]" />
                     Time Remaining
                   </p>
-                  <p className="font-mono text-lg font-black text-[#c5ff55]">
+                  <p className="font-mono text-lg font-extrabold text-[#E5322D]">
                     {formatTimerDisplay(remainingSeconds)}
                   </p>
                 </div>
@@ -660,16 +732,17 @@ export default function ContestDetails() {
 
               {registered ? (
                 <div className="w-full">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-1.5 rounded-xl w-full justify-center">
-                    <CheckCircle2 size={15} />
-                    Registered & Ready
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-3.5 py-2 rounded-xl w-full justify-center">
+                    <CheckCircle2 size={15} className="text-[#059669]" />
+                    Registered &amp; Ready
                   </span>
                 </div>
               ) : (
                 <button
+                  type="button"
                   onClick={handleRegister}
                   disabled={registering || isCompleted}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20 disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm disabled:opacity-50"
                 >
                   <Zap size={14} />
                   {registering
@@ -684,74 +757,70 @@ export default function ContestDetails() {
 
           {/* Admin Live Controls Banner */}
           {isAdmin && (
-            <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                  <Zap size={14} className="text-[#c5ff55]" />
+                <p className="text-xs font-bold uppercase tracking-wider text-[#B45309] flex items-center gap-1.5">
+                  <Zap size={14} />
                   Admin Controls: {isCompleted ? "Contest Ended (Revive Event)" : "Tournament Extension"}
                 </p>
-                <p className="text-[11px] text-[#aab1a1] mt-0.5">
+                <p className="text-xs text-[#92400E] mt-0.5">
                   {isCompleted
-                    ? "Set duration from now to make this contest immediately LIVE for all students:"
+                    ? "Set duration from now to make this contest immediately LIVE:"
                     : "Extend active tournament duration:"}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleAdminMakeLive(30)}
-                  className="rounded-xl border border-white/20 bg-black/40 px-3 py-1.5 text-xs font-bold text-white hover:border-[#c5ff55] transition"
-                >
-                  ⚡ +30m
-                </button>
-                <button
-                  onClick={() => handleAdminMakeLive(60)}
-                  className="rounded-xl border border-white/20 bg-black/40 px-3 py-1.5 text-xs font-bold text-white hover:border-[#c5ff55] transition"
-                >
-                  ⚡ +1h
-                </button>
-                <button
-                  onClick={() => handleAdminMakeLive(120)}
-                  className="rounded-xl bg-[#c5ff55] px-3.5 py-1.5 text-xs font-black text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
-                >
-                  ⚡ +2h
-                </button>
-                <button
-                  onClick={() => handleAdminMakeLive(1440)}
-                  className="rounded-xl border border-white/20 bg-black/40 px-3 py-1.5 text-xs font-bold text-white hover:border-[#c5ff55] transition"
-                >
-                  ⚡ +24h
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { mins: 30, label: "+30m" },
+                  { mins: 60, label: "+1h" },
+                  { mins: 120, label: "+2h", primary: true },
+                  { mins: 1440, label: "+24h" },
+                ].map((opt) => (
+                  <button
+                    key={opt.mins}
+                    type="button"
+                    onClick={() => handleAdminMakeLive(opt.mins)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      opt.primary
+                        ? "bg-[#E5322D] text-white hover:bg-[#D32F2F]"
+                        : "border border-amber-300 bg-white text-[#B45309] hover:bg-amber-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          {/* DISQUALIFICATION BANNER */}
+          {/* Disqualification Banner */}
           {isDisqualified && (
-            <div className="mt-6 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5 text-rose-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
+            <div className="mt-6 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-5 text-[#B91C1C] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <ShieldAlert size={28} className="text-rose-400 shrink-0" />
+                <ShieldAlert size={26} className="text-[#E5322D] shrink-0" />
                 <div>
-                  <h4 className="font-black text-sm text-white">DISQUALIFIED FROM LIVE CONTEST</h4>
-                  <p className="text-xs text-rose-200/80 mt-0.5">
-                    You exceeded 3 in/out warnings (switched tabs, minimized window, or exited full-screen). Your participation in this contest has been disqualified.
+                  <h4 className="font-bold text-sm text-[#991B1B]">DISQUALIFIED FROM LIVE CONTEST</h4>
+                  <p className="text-xs text-[#B91C1C] mt-0.5">
+                    You exceeded 3 proctoring warnings (tab switch, window minimize, or full-screen exit).
                   </p>
                 </div>
               </div>
-              <span className="rounded-xl bg-rose-500/20 border border-rose-500/40 px-3 py-1 font-mono text-xs font-black text-rose-300 shrink-0">
+              <span className="rounded-full bg-white border border-[#FECACA] px-3 py-1 font-mono text-xs font-bold text-[#B91C1C] shrink-0">
                 VIOLATIONS: 4 / 3
               </span>
             </div>
           )}
 
-          {/* TABS Navigation */}
-          <div className="mt-8 flex items-center justify-between border-b border-white/10">
-            <div className="flex items-center gap-2">
+          {/* TABS */}
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB]">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               <button
+                type="button"
                 onClick={() => setActiveTab("problems")}
-                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-bold transition border-b-2 ${
+                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-semibold transition border-b-2 shrink-0 ${
                   activeTab === "problems"
-                    ? "border-[#c5ff55] text-[#c5ff55]"
-                    : "border-transparent text-[#aab1a1] hover:text-white"
+                    ? "border-[#E5322D] text-[#E5322D]"
+                    : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
                 }`}
               >
                 <Code2 size={14} />
@@ -759,11 +828,12 @@ export default function ContestDetails() {
               </button>
 
               <button
+                type="button"
                 onClick={() => setActiveTab("leaderboard")}
-                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-bold transition border-b-2 ${
+                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-semibold transition border-b-2 shrink-0 ${
                   activeTab === "leaderboard"
-                    ? "border-[#c5ff55] text-[#c5ff55]"
-                    : "border-transparent text-[#aab1a1] hover:text-white"
+                    ? "border-[#E5322D] text-[#E5322D]"
+                    : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
                 }`}
               >
                 <Trophy size={14} />
@@ -771,11 +841,12 @@ export default function ContestDetails() {
               </button>
 
               <button
+                type="button"
                 onClick={() => setActiveTab("firstSolvers")}
-                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-bold transition border-b-2 ${
+                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-semibold transition border-b-2 shrink-0 ${
                   activeTab === "firstSolvers"
-                    ? "border-[#c5ff55] text-[#c5ff55]"
-                    : "border-transparent text-[#aab1a1] hover:text-white"
+                    ? "border-[#E5322D] text-[#E5322D]"
+                    : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
                 }`}
               >
                 <Award size={14} />
@@ -784,8 +855,9 @@ export default function ContestDetails() {
             </div>
 
             <button
+              type="button"
               onClick={loadSubResources}
-              className="inline-flex items-center gap-1 text-xs text-[#788071] hover:text-white pb-2"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A6478] hover:text-[#E5322D] pb-2"
             >
               <RefreshCw size={12} /> Refresh Standings
             </button>
@@ -794,75 +866,76 @@ export default function ContestDetails() {
       </div>
 
       {/* Main Tab Panels */}
-      <div className="max-w-6xl mx-auto px-6 sm:px-10 mt-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 mt-8">
         {activeTab === "problems" ? (
           problems.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-              <Code2 className="mx-auto h-12 w-12 text-[#788071] mb-3 opacity-60" />
-              <h3 className="text-base font-bold text-white">
-                Problems will be unlocked when the contest starts
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+              <Code2 className="mx-auto h-10 w-10 text-[#94A3B8] mb-3" />
+              <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+                Problems will unlock when the contest starts
               </h3>
-              <p className="text-xs text-[#aab1a1] mt-1">
-                Make sure you register early so you are ready to code as soon as the battle begins.
+              <p className="text-xs text-[#5A6478] mt-1">
+                Register early so you are ready to code as soon as the battle begins.
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {problems.map((prob, idx) => {
                 const isSolved = solvedProblemIds.has(prob.id);
 
                 return (
                   <div
                     key={prob.id || idx}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border p-5 shadow-xs transition ${
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border p-5 shadow-2xs transition ${
                       isSolved
-                        ? "border-emerald-500/30 bg-emerald-500/5"
-                        : "border-white/10 bg-[#161a14] hover:border-[#c5ff55]/40 hover:shadow-lg hover:shadow-[#c5ff55]/5"
+                        ? "border-[#A7F3D0] bg-[#ECFDF5]/60"
+                        : "border-[#E5E7EB] bg-white hover:border-[#E5322D]"
                     }`}
                   >
                     <div className="flex items-center gap-4">
                       <span
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
                           isSolved
-                            ? "bg-emerald-500 text-black"
-                            : "bg-[#c5ff55] text-[#14170f]"
+                            ? "bg-[#059669] text-white"
+                            : "bg-[#FEF2F2] text-[#E5322D] border border-[#FECACA]"
                         }`}
                       >
                         {isSolved ? <Check size={16} /> : String.fromCharCode(65 + idx)}
                       </span>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-base font-bold text-white">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-heading text-base font-bold text-[#0A0E1A]">
                             {prob.title}
                           </h4>
                           {isSolved && (
-                            <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                              Solved ✓
+                            <span className="rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
+                              Solved
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[#788071] mt-0.5">
-                          Points: {prob.points || 100} • Time limit: {prob.timeLimitSeconds || 2}s
+                        <p className="text-xs font-mono text-[#5A6478] mt-0.5">
+                          Points: {prob.points || 100} · Time limit: {prob.timeLimitSeconds || 2}s
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3">
                       <span
-                        className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                           prob.difficulty === "HARD"
-                            ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                            ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
                             : prob.difficulty === "MEDIUM"
-                            ? "bg-amber-400/15 text-amber-300 border border-amber-400/30"
-                            : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            ? "bg-amber-50 text-[#D97706] border-amber-200"
+                            : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                         }`}
                       >
                         {prob.difficulty || "MEDIUM"}
                       </span>
 
                       <button
+                        type="button"
                         onClick={() => openProblemSolver(prob)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-2xs"
                       >
                         {isSolved ? "Review Code" : "Solve Challenge"}
                         <ArrowRight size={13} />
@@ -875,24 +948,23 @@ export default function ContestDetails() {
           )
         ) : activeTab === "leaderboard" ? (
           <div className="space-y-4">
-            {/* OFFICIAL CRYPTOGRAPHIC CERTIFICATE BANNER */}
-            <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-r from-amber-950/30 via-[#161a14] to-emerald-950/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+            <div className="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-400/10 text-amber-300">
-                  <Award size={22} />
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-white text-[#059669]">
+                  <Award size={21} />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-amber-400/20 px-2 py-0.5 text-[10px] font-black uppercase text-amber-300">
+                    <span className="rounded-full bg-white border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#065F46]">
                       Accreditation Ready
                     </span>
-                    <span className="text-xs text-[#788071]">SHA-256 Validated</span>
+                    <span className="text-xs font-mono text-[#065F46]/80">SHA-256 Validated</span>
                   </div>
-                  <h4 className="text-sm font-bold text-white mt-0.5">
+                  <h4 className="font-heading text-sm font-bold text-[#065F46] mt-1">
                     Claim Your Cryptographic Contest Certificate
                   </h4>
-                  <p className="text-xs text-[#aab1a1]">
-                    Generate your officially signed achievement certificate with verifiable hash for LinkedIn & resumes.
+                  <p className="text-xs text-[#065F46]/80">
+                    Generate your officially signed achievement certificate with verifiable hash for LinkedIn &amp; resumes.
                   </p>
                 </div>
               </div>
@@ -900,7 +972,7 @@ export default function ContestDetails() {
                 type="button"
                 onClick={handleClaimCertificate}
                 disabled={generatingCert}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-4 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-lg shadow-[#c5ff55]/20 shrink-0"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#047857] transition shrink-0"
               >
                 <Award size={15} />
                 {generatingCert ? "Generating Hash..." : "Generate Certificate"}
@@ -908,82 +980,82 @@ export default function ContestDetails() {
             </div>
 
             {leaderboard.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-                <TrophyIllustration className="mx-auto h-20 w-20 mb-3" />
-                <h3 className="text-base font-bold text-white">No submissions recorded yet</h3>
-                <p className="text-xs text-[#aab1a1] mt-1">
-                  Be the first to solve a problem and claim rank #1 on the leaderboard!
+              <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+                <TrophyIllustration className="mx-auto h-16 w-16 mb-3" />
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A]">No submissions recorded yet</h3>
+                <p className="text-xs text-[#5A6478] mt-1">
+                  Be the first to solve a problem and claim rank #1!
                 </p>
               </div>
             ) : (
-              <div className="rounded-3xl border border-white/10 bg-[#161a14] overflow-hidden shadow-xs">
-                <table className="w-full text-left text-xs">
-                <thead className="bg-white/5 text-[#788071] uppercase tracking-wider text-[10px] border-b border-white/10">
-                  <tr>
-                    <th className="py-3 px-5">Rank</th>
-                    <th className="py-3 px-5">Knight</th>
-                    <th className="py-3 px-5">College</th>
-                    <th className="py-3 px-5 text-center">Solved</th>
-                    <th className="py-3 px-5 text-right">Score</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {leaderboard.map((entry, idx) => (
-                    <tr key={entry.userId || idx} className="hover:bg-white/[0.03] transition">
-                      <td className="py-3.5 px-5 font-bold font-mono text-[#c5ff55]">
-                        #{idx + 1}
-                      </td>
-                      <td className="py-3.5 px-5 font-bold text-white">
-                        {entry.name || `Knight #${entry.userId}`}
-                      </td>
-                      <td className="py-3.5 px-5 text-[#aab1a1]">
-                        {entry.college || "Independent Knight"}
-                      </td>
-                      <td className="py-3.5 px-5 text-center font-bold text-emerald-400">
-                        {entry.solvedCount ?? entry.problemsSolved ?? 1}
-                      </td>
-                      <td className="py-3.5 px-5 text-right font-black text-[#c5ff55]">
-                        {entry.score ?? entry.totalScore ?? 100} pts
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden shadow-2xs">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-left text-xs">
+                    <thead className="bg-[#F8FAFC] text-[#5A6478] font-mono uppercase tracking-wider text-[11px] border-b border-[#E5E7EB]">
+                      <tr>
+                        <th className="py-3.5 px-5">Rank</th>
+                        <th className="py-3.5 px-5">Knight</th>
+                        <th className="py-3.5 px-5">College</th>
+                        <th className="py-3.5 px-5 text-center">Solved</th>
+                        <th className="py-3.5 px-5 text-right">Score</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {leaderboard.map((entry, idx) => (
+                        <tr key={entry.userId || idx} className="hover:bg-[#F8FAFC] transition">
+                          <td className="py-3.5 px-5 font-bold font-mono text-[#E5322D]">
+                            #{idx + 1}
+                          </td>
+                          <td className="py-3.5 px-5 font-semibold text-[#0A0E1A]">
+                            {entry.name || `Knight #${entry.userId}`}
+                          </td>
+                          <td className="py-3.5 px-5 text-[#5A6478]">
+                            {entry.college || "Independent Knight"}
+                          </td>
+                          <td className="py-3.5 px-5 text-center font-bold text-[#059669]">
+                            {entry.solvedCount ?? entry.problemsSolved ?? 1}
+                          </td>
+                          <td className="py-3.5 px-5 text-right font-mono font-bold text-[#0A0E1A]">
+                            {entry.score ?? entry.totalScore ?? 100} pts
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
           </div>
+        ) : firstSolvers.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+            <Award className="mx-auto h-12 w-12 text-[#94A3B8] mb-3" />
+            <h3 className="font-heading text-base font-bold text-[#0A0E1A]">First Blood awaits!</h3>
+            <p className="text-xs text-[#5A6478] mt-1">
+              No solvers have claimed First Blood on these problems yet.
+            </p>
+          </div>
         ) : (
-          firstSolvers.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-white/10 bg-[#161a14] p-12 text-center">
-              <Award className="mx-auto h-16 w-16 text-[#788071] mb-3 opacity-60" />
-              <h3 className="text-base font-bold text-white">First Blood awaits!</h3>
-              <p className="text-xs text-[#aab1a1] mt-1">
-                No solvers have claimed First Blood on these problems yet. Submit first to earn this honor.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {firstSolvers.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-3xl border border-amber-500/30 bg-[#161a14] p-5 flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded">
-                      First Blood
-                    </span>
-                    <h4 className="text-sm font-bold text-white mt-2">
-                      {item.problemTitle || `Problem #${item.problemId}`}
-                    </h4>
-                    <p className="text-xs text-[#aab1a1] mt-0.5">
-                      Solved by: <span className="font-bold text-[#c5ff55]">{item.userName || "Champion Knight"}</span>
-                    </p>
-                  </div>
-                  <Flame size={28} className="text-amber-400" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {firstSolvers.map((item, idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-amber-200 bg-white p-5 flex items-center justify-between shadow-2xs"
+              >
+                <div>
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#B45309] bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                    First Blood
+                  </span>
+                  <h4 className="font-heading text-sm font-bold text-[#0A0E1A] mt-2">
+                    {item.problemTitle || `Problem #${item.problemId}`}
+                  </h4>
+                  <p className="text-xs text-[#5A6478] mt-0.5">
+                    Solved by: <span className="font-bold text-[#E5322D]">{item.userName || "Champion Knight"}</span>
+                  </p>
                 </div>
-              ))}
-            </div>
-          )
+                <Flame size={26} className="text-[#D97706]" />
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -1433,16 +1505,26 @@ export default function ContestDetails() {
       {submissionResult && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <div className="w-full max-w-lg rounded-3xl border-2 border-slate-900 bg-white p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-150 text-slate-900">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-black text-white mb-4 shadow-md">
-              <CheckCircle2 size={36} className="text-emerald-400" />
+            <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl mb-4 shadow-md ${
+              submissionResult.isAccepted ? "bg-black text-white" : "bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]"
+            }`}>
+              {submissionResult.isAccepted ? (
+                <CheckCircle2 size={36} className="text-emerald-400" />
+              ) : (
+                <XCircle size={36} className="text-[#E5322D]" />
+              )}
             </div>
 
-            <span className="rounded-full bg-emerald-100 border border-emerald-400 px-3.5 py-1 font-mono text-xs font-black uppercase tracking-wider text-emerald-900 inline-block">
+            <span className={`rounded-full border px-3.5 py-1 font-mono text-xs font-black uppercase tracking-wider inline-block ${
+              submissionResult.isAccepted
+                ? "bg-emerald-100 border-emerald-400 text-emerald-900"
+                : "bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]"
+            }`}>
               {submissionResult.status}
             </span>
 
             <h3 className="text-2xl font-black text-black mt-2">
-              Solution Submitted!
+              {submissionResult.isAccepted ? "Solution Accepted!" : "Submission Evaluated"}
             </h3>
             <p className="text-xs text-slate-600 mt-1">
               {submissionResult.problemTitle}
@@ -1459,7 +1541,11 @@ export default function ContestDetails() {
               </div>
               <div className="text-center">
                 <span className="text-[10px] font-black uppercase text-slate-500">Verdict</span>
-                <p className="text-xl font-black text-emerald-600 mt-0.5">PASSED</p>
+                <p className={`text-xl font-black mt-0.5 ${
+                  submissionResult.isAccepted ? "text-emerald-600" : "text-[#E5322D]"
+                }`}>
+                  {submissionResult.isAccepted ? "PASSED" : (submissionResult.status || "FAILED")}
+                </p>
               </div>
             </div>
 

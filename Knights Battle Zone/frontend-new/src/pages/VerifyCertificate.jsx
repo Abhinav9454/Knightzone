@@ -1,40 +1,34 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   ShieldCheck,
   ShieldAlert,
-  Search,
   CheckCircle2,
   Award,
-  Calendar,
-  User,
   Hash,
-  Download,
   Share2,
   Copy,
   Check,
   Printer,
   Sparkles,
-  ExternalLink,
   ChevronLeft,
-  ArrowRight,
   RefreshCw,
 } from "lucide-react";
 import { certificatesApi } from "../services/api";
-import { KnightCrest } from "../components/svg";
+import Footer from "../components/Footer";
 
 export default function VerifyCertificate() {
   const { uuid: routeUuid } = useParams();
   const navigate = useNavigate();
 
-  const [inputUuid, setInputUuid] = useState(routeUuid || "kz-cert-7f9a-4c21-9988");
+  const [inputUuid, setInputUuid] = useState(routeUuid || "");
   const [loading, setLoading] = useState(false);
   const [certData, setCertData] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const fetchCertificate = async (idToVerify) => {
+  const fetchCertificate = useCallback(async (idToVerify) => {
     if (!idToVerify || !idToVerify.trim()) return;
     try {
       setLoading(true);
@@ -44,42 +38,26 @@ export default function VerifyCertificate() {
         setCertData(data);
       } else {
         setCertData(null);
-        setErrorMessage(data?.message || "Certificate with this UUID is not authentic or has been revoked.");
+        setErrorMessage(
+          data?.message || "Certificate with this UUID is not authentic or has been revoked."
+        );
       }
-    } catch (err) {
-      console.warn("Verification API error:", err);
-      // If network fails or 404, fallback to demo certificate if matches default
-      if (idToVerify.trim() === "kz-cert-7f9a-4c21-9988") {
-        setCertData({
-          uuid: "kz-cert-7f9a-4c21-9988",
-          recipientName: "Abhinav Kumar",
-          recipientEmail: "abhinav@example.com",
-          contestId: 101,
-          contestTitle: "All-India Knight Championship - Grand Finals",
-          rank: 1,
-          score: 985,
-          issueDate: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
-          signatureHash: "9b4f6e12a83c7d50123fe587c653bc1a2089f81647e30d12ab74526981cfefaa",
-          issuer: "Knightzone Competitive Programming Accreditation Board",
-          verified: true,
-        });
-      } else {
-        setCertData(null);
-        setErrorMessage(`Certificate with UUID '${idToVerify}' could not be cryptographically validated.`);
-      }
+    } catch {
+      setCertData(null);
+      setErrorMessage(`Certificate with UUID '${idToVerify}' could not be cryptographically validated.`);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (routeUuid) {
+    if (!routeUuid) return;
+    const t = setTimeout(() => {
       setInputUuid(routeUuid);
       fetchCertificate(routeUuid);
-    } else {
-      fetchCertificate(inputUuid);
-    }
-  }, [routeUuid]);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [routeUuid, fetchCertificate]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -98,102 +76,79 @@ export default function VerifyCertificate() {
   };
 
   const copyShareLink = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
+    navigator.clipboard.writeText(window.location.href);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   return (
-    <div className="min-h-screen bg-[#0c0f0a] text-[#f1f2ec] pb-16 selection:bg-[#c5ff55] selection:text-[#121610]">
-      {/* PRINT-ONLY CSS RULES */}
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0A0E1A]">
       <style>{`
         @media print {
-          body {
-            background: white !important;
-            color: black !important;
-          }
-          .no-print {
-            display: none !important;
-          }
+          .no-print { display: none !important; }
           .print-certificate-container {
-            border: 4px solid #14170f !important;
-            background: white !important;
-            color: #14170f !important;
+            border: 3px solid #0A0E1A !important;
             box-shadow: none !important;
-            padding: 30px !important;
-            page-break-inside: avoid;
-          }
-          .print-certificate-container * {
-            color: #14170f !important;
-            text-shadow: none !important;
           }
         }
       `}</style>
 
-      {/* TOP HEADER NAVIGATION (NO PRINT) */}
-      <div className="no-print border-b border-white/10 bg-[#121610]/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+      {/* Sticky Header */}
+      <header className="no-print sticky top-0 z-40 border-b border-gray-100 bg-white/95 backdrop-blur-xl">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
               to="/contests"
-              className="flex items-center gap-1.5 text-xs font-bold text-[#aab1a1] hover:text-[#c5ff55] transition"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#5A6478] hover:text-[#E5322D] transition"
             >
               <ChevronLeft size={16} /> Contests
             </Link>
-            <span className="text-white/20">|</span>
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-950/40 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-emerald-400">
-              <ShieldCheck size={14} />
+            <span className="text-[#E5E7EB]">|</span>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#065F46]">
+              <ShieldCheck size={14} className="text-[#059669]" />
               Public Certificate Verifier
             </div>
           </div>
 
-          {/* VERIFY ANOTHER INPUT */}
           <form onSubmit={handleSearch} className="flex items-center gap-2 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-72">
-              <Hash size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788071]" />
+              <Hash size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
               <input
                 type="text"
                 value={inputUuid}
                 onChange={(e) => setInputUuid(e.target.value)}
                 placeholder="kz-cert-uuid..."
-                className="w-full rounded-xl border border-white/10 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-[#788071] focus:border-[#c5ff55] focus:outline-none font-mono"
+                className="w-full rounded-full border border-[#E5E7EB] bg-[#F8FAFC] pl-8 pr-4 py-2 text-xs text-[#0A0E1A] placeholder-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none font-mono"
               />
             </div>
             <button
               type="submit"
               disabled={loading}
-              className="rounded-xl bg-[#c5ff55] px-3.5 py-1.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20 shrink-0"
+              className="rounded-full bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shrink-0"
             >
               {loading ? <RefreshCw size={13} className="animate-spin" /> : "Verify"}
             </button>
           </form>
         </div>
-      </div>
+      </header>
 
-      {/* MAIN CONTAINER */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 mt-8 space-y-8">
-        {/* STATUS BANNER (NO PRINT) */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
         {certData && (
-          <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-5 shadow-xl">
+          <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-5">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0 shadow-lg shadow-emerald-500/20">
-                <CheckCircle2 size={22} />
+              <div className="h-10 w-10 rounded-xl bg-white border border-[#A7F3D0] flex items-center justify-center text-[#059669] shrink-0">
+                <CheckCircle2 size={21} />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-black text-white">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-heading text-base font-bold text-[#065F46]">
                     Authentic Cryptographic Certificate
                   </h2>
-                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+                  <span className="rounded-full bg-white border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#059669]">
                     SHA-256 SIGNED
                   </span>
                 </div>
-                <p className="text-xs text-[#aab1a1] mt-0.5">
+                <p className="text-xs text-[#065F46]/80 mt-0.5">
                   Verified by the Knightzone Competitive Programming Accreditation Registry.
                 </p>
               </div>
@@ -203,16 +158,16 @@ export default function VerifyCertificate() {
               <button
                 type="button"
                 onClick={copyShareLink}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-white hover:bg-white/10 transition"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-white px-3.5 py-2 text-xs font-semibold text-[#065F46] hover:bg-[#F8FAFC] transition"
               >
-                {copiedLink ? <Check size={13} className="text-emerald-400" /> : <Share2 size={13} />}
-                {copiedLink ? "Link Copied!" : "Share Link"}
+                {copiedLink ? <Check size={13} /> : <Share2 size={13} />}
+                {copiedLink ? "Copied!" : "Share Link"}
               </button>
 
               <button
                 type="button"
-                onClick={handlePrint}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-lg shadow-[#c5ff55]/20"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm"
               >
                 <Printer size={14} />
                 Print / Save PDF
@@ -221,145 +176,130 @@ export default function VerifyCertificate() {
           </div>
         )}
 
-        {/* ERROR STATE */}
         {errorMessage && (
-          <div className="no-print rounded-3xl border border-rose-500/40 bg-rose-950/20 p-6 text-center space-y-3">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400">
+          <div className="no-print rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-6 text-center space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-white border border-[#FECACA] text-[#E5322D]">
               <ShieldAlert size={24} />
             </div>
-            <h3 className="text-lg font-black text-white">Invalid Certificate Hash</h3>
-            <p className="text-xs text-rose-300 max-w-md mx-auto">{errorMessage}</p>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => fetchCertificate("kz-cert-7f9a-4c21-9988")}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c5ff55] hover:underline"
-              >
-                View sample verified certificate <ArrowRight size={13} />
-              </button>
-            </div>
+            <h3 className="font-heading text-lg font-bold text-[#0A0E1A]">Certificate Not Verified</h3>
+            <p className="text-xs text-[#B91C1C] max-w-md mx-auto">{errorMessage}</p>
           </div>
         )}
 
-        {/* OFFICIAL CERTIFICATE CARD */}
+        {!certData && !errorMessage && !loading && (
+          <div className="no-print rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center space-y-2">
+            <h2 className="font-heading text-lg font-bold text-[#0A0E1A]">Enter a Certificate UUID</h2>
+            <p className="text-xs text-[#5A6478] max-w-md mx-auto">
+              Paste your official Knightzone certificate UUID above to verify its cryptographic SHA-256 signature against the backend registry.
+            </p>
+          </div>
+        )}
+
         {certData && (
-          <div className="print-certificate-container relative overflow-hidden rounded-[36px] border-4 border-amber-500/40 bg-gradient-to-b from-[#181d14] via-[#121610] to-[#0c0f0a] p-8 sm:p-14 shadow-2xl">
-            {/* Background Knight Watermark */}
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 opacity-5 pointer-events-none">
-              <KnightCrest className="w-[500px] h-[500px]" glow={false} />
-            </div>
-
-            {/* Guilloche Security Border Accent */}
-            <div className="absolute inset-3 rounded-[28px] border border-amber-500/20 pointer-events-none" />
-
+          <div className="print-certificate-container relative overflow-hidden rounded-3xl border-2 border-[#E5E7EB] bg-white p-6 sm:p-12 shadow-sm">
             <div className="relative z-10 space-y-8 text-center">
-              {/* TOP EMBLEM & HEADER */}
               <div className="flex flex-col items-center">
-                <div className="flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-amber-400/50 bg-amber-400/10 text-amber-300 shadow-xl shadow-amber-400/10 mb-4">
-                  <Award className="h-10 w-10 text-amber-400" />
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-[#D97706] mb-4">
+                  <Award className="h-8 w-8" />
                 </div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-950/40 px-4 py-1 text-xs font-black uppercase tracking-[0.2em] text-amber-300 mb-2">
-                  <Sparkles size={13} /> KNIGHTZONE ACCREDITED CERTIFICATE <Sparkles size={13} />
+                <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-4 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-[#B45309] mb-2">
+                  <Sparkles size={12} /> KNIGHTZONE ACCREDITED CERTIFICATE
                 </div>
-                <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase font-serif">
+                <h1 className="font-heading text-3xl sm:text-4xl font-extrabold text-[#0A0E1A] tracking-tight">
                   Certificate of Achievement
                 </h1>
-                <p className="text-xs text-[#aab1a1] uppercase tracking-widest mt-1">
+                <p className="text-xs text-[#5A6478] uppercase tracking-widest mt-1">
                   This official document certifies that
                 </p>
               </div>
 
-              {/* RECIPIENT NAME */}
-              <div className="py-2 border-b border-amber-500/20 max-w-lg mx-auto">
-                <div className="text-3xl sm:text-4xl font-extrabold text-[#c5ff55] tracking-tight font-serif drop-shadow-md">
+              <div className="py-3 border-b border-[#E5E7EB] max-w-lg mx-auto">
+                <div className="font-heading text-3xl sm:text-4xl font-extrabold text-[#E5322D] tracking-tight">
                   {certData.recipientName}
                 </div>
-                <div className="text-xs font-mono text-[#788071] mt-1">{certData.recipientEmail}</div>
+                <div className="text-xs font-mono text-[#5A6478] mt-1">{certData.recipientEmail}</div>
               </div>
 
-              {/* CONTEST DETAILS */}
               <div className="max-w-2xl mx-auto space-y-2">
-                <p className="text-sm text-[#e1e5dd] leading-relaxed">
-                  Has successfully competed in the national competitive programming championship and achieved outstanding distinction in
+                <p className="text-sm text-[#5A6478] leading-relaxed">
+                  Has successfully competed in the national competitive programming championship and achieved distinction in
                 </p>
-                <h3 className="text-xl sm:text-2xl font-black text-white">
+                <h3 className="font-heading text-xl sm:text-2xl font-bold text-[#0A0E1A]">
                   {certData.contestTitle}
                 </h3>
               </div>
 
-              {/* RANK AND SCORE PILLS */}
               <div className="flex flex-wrap justify-center items-center gap-4 pt-2">
-                <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 px-5 py-3 text-center min-w-[120px]">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 block">Rank Secured</span>
-                  <span className="text-2xl font-black text-amber-400 font-mono">#{certData.rank}</span>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-center min-w-[120px]">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#B45309] block">Rank Secured</span>
+                  <span className="text-2xl font-extrabold text-[#D97706] font-mono">#{certData.rank}</span>
                 </div>
 
-                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-3 text-center min-w-[120px]">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 block">Final Score</span>
-                  <span className="text-2xl font-black text-emerald-400 font-mono">{certData.score} PTS</span>
+                <div className="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-3 text-center min-w-[120px]">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#065F46] block">Final Score</span>
+                  <span className="text-2xl font-extrabold text-[#059669] font-mono">{certData.score} PTS</span>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-center min-w-[120px]">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#788071] block">Issue Date</span>
-                  <span className="text-sm font-bold text-white font-mono mt-1 block">{certData.issueDate}</span>
+                <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3 text-center min-w-[120px]">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#5A6478] block">Issue Date</span>
+                  <span className="text-sm font-bold text-[#0A0E1A] font-mono mt-1 block">{certData.issueDate}</span>
                 </div>
               </div>
 
-              {/* CRYPTOGRAPHIC SIGNATURE SECTION */}
-              <div className="rounded-2xl border border-white/10 bg-black/50 p-4 max-w-2xl mx-auto text-left space-y-2">
+              <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 max-w-2xl mx-auto text-left space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono text-[10px] uppercase text-[#788071] tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck size={14} className="text-emerald-400" />
+                  <span className="font-mono text-[10px] uppercase text-[#5A6478] tracking-wider flex items-center gap-1.5">
+                    <ShieldCheck size={14} className="text-[#059669]" />
                     SHA-256 Cryptographic Digest Fingerprint
                   </span>
                   <button
                     type="button"
                     onClick={copySignatureHash}
-                    className="no-print text-[10px] font-mono text-[#c5ff55] hover:underline flex items-center gap-1"
+                    className="no-print text-[11px] font-mono font-semibold text-[#E5322D] hover:underline flex items-center gap-1"
                   >
                     {copiedHash ? <Check size={11} /> : <Copy size={11} />}
                     {copiedHash ? "Copied" : "Copy Hash"}
                   </button>
                 </div>
-                <div className="rounded-xl bg-black/60 p-2.5 font-mono text-[11px] text-emerald-400/90 break-all border border-emerald-500/20 leading-relaxed select-all">
+                <div className="rounded-xl bg-white p-3 font-mono text-[11px] text-[#065F46] break-all border border-[#E5E7EB] leading-relaxed select-all">
                   {certData.signatureHash}
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[10px] text-[#788071] font-mono pt-1">
-                  <span>UUID: <span className="text-white font-bold">{certData.uuid}</span></span>
-                  <span>Issued By: <span className="text-white">{certData.issuer}</span></span>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[10px] text-[#5A6478] font-mono pt-1">
+                  <span>UUID: <span className="text-[#0A0E1A] font-bold">{certData.uuid}</span></span>
+                  <span>Issued By: <span className="text-[#0A0E1A]">{certData.issuer}</span></span>
                 </div>
               </div>
 
-              {/* SIGNATURE SEALS FOOTER */}
-              <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6 max-w-2xl mx-auto text-xs text-[#788071]">
+              <div className="pt-6 border-t border-[#E5E7EB] flex flex-col sm:flex-row items-center justify-between gap-6 max-w-2xl mx-auto text-xs text-[#5A6478]">
                 <div className="text-center sm:text-left">
-                  <div className="font-serif italic text-base text-white border-b border-white/20 pb-1 mb-1 font-bold">
-                    Dr. Vikramaditya Sen
+                  <div className="font-serif italic text-base text-[#0A0E1A] border-b border-[#E5E7EB] pb-1 mb-1 font-bold">
+                    {certData.signatoryName || "Accreditation Chair"}
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider">Dean of Computing & Accreditation</span>
+                  <span className="text-[10px] uppercase font-mono tracking-wider">Knightzone Registry</span>
                 </div>
 
-                {/* OFFICIAL SEAL */}
-                <div className="flex flex-col items-center">
-                  <div className="h-16 w-16 rounded-full border-2 border-dashed border-amber-400/60 flex items-center justify-center p-1 bg-amber-400/5">
-                    <div className="h-full w-full rounded-full border border-amber-400/80 flex flex-col items-center justify-center text-[8px] font-black uppercase text-amber-400 tracking-tighter">
-                      <span>VERIFIED</span>
-                      <ShieldCheck size={12} className="my-0.5" />
-                      <span>KNIGHTZONE</span>
-                    </div>
+                <div className="h-16 w-16 rounded-full border-2 border-dashed border-[#059669]/50 flex items-center justify-center p-1 bg-[#ECFDF5]">
+                  <div className="h-full w-full rounded-full border border-[#059669] flex flex-col items-center justify-center text-[8px] font-black uppercase text-[#065F46] tracking-tighter">
+                    <span>VERIFIED</span>
+                    <ShieldCheck size={12} className="my-0.5 text-[#059669]" />
+                    <span>KNIGHTZONE</span>
                   </div>
                 </div>
 
                 <div className="text-center sm:text-right">
-                  <div className="font-serif italic text-base text-white border-b border-white/20 pb-1 mb-1 font-bold">
-                    Technical Director
+                  <div className="font-serif italic text-base text-[#0A0E1A] border-b border-[#E5E7EB] pb-1 mb-1 font-bold">
+                    {certData.directorTitle || "Verification Officer"}
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider">National Algorithm Board</span>
+                  <span className="text-[10px] uppercase font-mono tracking-wider">Cryptographic Registry</span>
                 </div>
               </div>
             </div>
           </div>
         )}
+      </main>
+
+      <div className="no-print">
+        <Footer />
       </div>
     </div>
   );

@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   Trophy,
   Plus,
   Search,
-  Filter,
   Edit3,
   Trash2,
   Clock,
@@ -13,14 +12,10 @@ import {
   ArrowLeft,
   Check,
   Loader2,
-  Calendar,
-  AlertTriangle,
   Code2,
-  ExternalLink,
-  Layers,
 } from "lucide-react";
 import { adminApi } from "../../services/api";
-import { useTheme } from "../../context/ThemeContext";
+import { toLocalDateTimeIso } from "../../utils/dateUtils";
 import ConfirmDeleteModal from "../../components/ConfirmDeleteModal";
 
 export default function ContestsWorkspace({
@@ -29,7 +24,7 @@ export default function ContestsWorkspace({
   showNotification = () => {},
   triggerStudio = 0,
 }) {
-  const { isNight } = useTheme();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [viewMode, setViewMode] = useState("list"); // "list" | "studio" | "problem_adder"
   const [editingContestId, setEditingContestId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -55,25 +50,29 @@ export default function ContestsWorkspace({
     points: 100,
     timeLimit: 2,
     memoryLimit: 256,
-    inputFormat: "Standard array or numbers on stdin",
-    outputFormat: "Expected output result",
-    sampleInput: "nums = [2, 7, 11, 15], target = 9",
-    sampleOutput: "[0, 1]",
+    inputFormat: "",
+    outputFormat: "",
+    sampleInput: "",
+    sampleOutput: "",
   });
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Helper to determine status
   const getStatus = (c) => {
-    const now = new Date();
-    const start = c.startTime ? new Date(c.startTime) : null;
-    const end = c.endTime ? new Date(c.endTime) : null;
+    const start = c.startTime ? new Date(c.startTime).getTime() : null;
+    const end = c.endTime ? new Date(c.endTime).getTime() : null;
     if (!start || !end) return "UPCOMING";
-    if (now > end) return "COMPLETED";
-    if (now >= start && now <= end) return "LIVE";
+    if (nowMs > end) return "COMPLETED";
+    if (nowMs >= start && nowMs <= end) return "LIVE";
     return "UPCOMING";
   };
 
   // Open Full-Page Studio
-  const handleOpenStudio = (contestToEdit = null) => {
+  const handleOpenStudio = useCallback((contestToEdit = null) => {
     if (contestToEdit) {
       setEditingContestId(contestToEdit.id);
       setContestForm({
@@ -97,13 +96,16 @@ export default function ContestsWorkspace({
       });
     }
     setViewMode("studio");
-  };
+  }, []);
 
   useEffect(() => {
     if (triggerStudio > 0) {
-      handleOpenStudio(null);
+      const t = setTimeout(() => {
+        handleOpenStudio(null);
+      }, 0);
+      return () => clearTimeout(t);
     }
-  }, [triggerStudio]);
+  }, [triggerStudio, handleOpenStudio]);
 
   // Save Contest (Create or Update)
   const handleSaveContest = async (e) => {
@@ -115,11 +117,11 @@ export default function ContestsWorkspace({
     try {
       setSaving(true);
       const startTimeIso = contestForm.startTime
-        ? new Date(contestForm.startTime).toISOString()
-        : new Date().toISOString();
+        ? toLocalDateTimeIso(contestForm.startTime)
+        : toLocalDateTimeIso();
       const endTimeIso = contestForm.endTime
-        ? new Date(contestForm.endTime).toISOString()
-        : new Date(Date.now() + 86400000).toISOString();
+        ? toLocalDateTimeIso(contestForm.endTime)
+        : toLocalDateTimeIso(null, 86400000);
 
       const payload = {
         title: contestForm.title.trim(),
@@ -174,9 +176,9 @@ export default function ContestsWorkspace({
   const handleMakeLive = async (contest, durationMins = 120) => {
     try {
       setActionLoadingId(`live-${contest.id}`);
-      const now = new Date();
-      const startTime = new Date(now.getTime() - 60000).toISOString();
-      const endTime = new Date(now.getTime() + durationMins * 60000).toISOString();
+      const now = Date.now();
+      const startTime = toLocalDateTimeIso(now - 60000);
+      const endTime = toLocalDateTimeIso(now + durationMins * 60000);
 
       const payload = {
         title: contest.title,
@@ -202,13 +204,13 @@ export default function ContestsWorkspace({
       setActionLoadingId(`ext-${contest.id}`);
       const currentEnd = contest.endTime ? new Date(contest.endTime) : new Date();
       const baseTime = currentEnd > new Date() ? currentEnd : new Date();
-      const newEndTime = new Date(baseTime.getTime() + additionalMinutes * 60000).toISOString();
+      const newEndTime = toLocalDateTimeIso(baseTime.getTime() + additionalMinutes * 60000);
       const newDuration = (Number(contest.durationMinutes) || 60) + additionalMinutes;
 
       const payload = {
         title: contest.title,
         description: contest.description || "",
-        startTime: contest.startTime || new Date().toISOString(),
+        startTime: contest.startTime ? toLocalDateTimeIso(contest.startTime) : toLocalDateTimeIso(),
         endTime: newEndTime,
         durationMinutes: newDuration,
       };
@@ -251,8 +253,7 @@ export default function ContestsWorkspace({
         description: contestProblemForm.description.trim(),
         difficulty: contestProblemForm.difficulty.toUpperCase(),
         points: Number(contestProblemForm.points) || 100,
-        timeLimit: Number(contestProblemForm.timeLimit) || 2,
-        memoryLimit: Number(contestProblemForm.memoryLimit) || 256,
+        timeLimitSeconds: Number(contestProblemForm.timeLimit) || 2,
         inputFormat: contestProblemForm.inputFormat.trim(),
         outputFormat: contestProblemForm.outputFormat.trim(),
         sampleInput: contestProblemForm.sampleInput.trim(),
@@ -292,7 +293,7 @@ export default function ContestsWorkspace({
     return (
       <div className="space-y-6">
         {/* Studio Top Control Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -300,15 +301,15 @@ export default function ContestsWorkspace({
                 setViewMode("list");
                 setEditingContestId(null);
               }}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#aab1a1] hover:bg-white/10 hover:text-white transition"
+              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-[#5A6478] hover:bg-gray-50 hover:text-[#0A0E1A] transition"
             >
               <ArrowLeft size={14} /> Back to Tournaments
             </button>
             <div>
-              <div className="text-[10px] font-black uppercase tracking-wider text-[#788874]">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478]">
                 Enterprise Studio / Contests Orchestrator
               </div>
-              <h2 className="text-xl font-black text-white">
+              <h2 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                 {isEditing ? `Edit Tournament #${editingContestId}` : "Create & Schedule New Tournament"}
               </h2>
             </div>
@@ -321,7 +322,7 @@ export default function ContestsWorkspace({
                 setViewMode("list");
                 setEditingContestId(null);
               }}
-              className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-[#aab1a1] hover:text-white transition"
+              className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
             >
               Discard Changes
             </button>
@@ -329,7 +330,7 @@ export default function ContestsWorkspace({
               type="button"
               onClick={handleSaveContest}
               disabled={saving || !contestForm.title.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-2.5 text-xs font-black uppercase tracking-wider text-[#0c0f0a] shadow-lg shadow-[#c5ff55]/20 hover:bg-[#d5ff83] disabled:opacity-50 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] disabled:opacity-50 transition"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
               {isEditing ? "Save Tournament Changes" : "Publish Tournament"}
@@ -341,9 +342,9 @@ export default function ContestsWorkspace({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Left Form: 8 cols */}
           <div className="lg:col-span-8 space-y-6">
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-5">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-5">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a] mb-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
                   Tournament Title *
                 </label>
                 <input
@@ -352,29 +353,29 @@ export default function ContestsWorkspace({
                   placeholder="e.g. Knight Invitational Grand Prix #48"
                   value={contestForm.title}
                   onChange={(e) => setContestForm({ ...contestForm, title: e.target.value })}
-                  className="w-full rounded-2xl border border-white/15 bg-black/50 p-4 font-bold text-base text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none transition"
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3.5 font-bold text-base text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a]">
-                    Rules, Scoring System & Problem Topics
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478]">
+                    Rules, Scoring System &amp; Problem Topics
                   </label>
-                  <span className="text-[10px] text-[#788874]">Supports Markdown & Code formatting</span>
+                  <span className="text-[10px] text-[#5A6478]">Supports Markdown &amp; Code formatting</span>
                 </div>
                 <textarea
                   rows={9}
                   placeholder="Specify problem topics (DP, Graphs, Strings), scoring penalty rules, ACM-ICPC timing criteria, and prize ranks..."
                   value={contestForm.description}
                   onChange={(e) => setContestForm({ ...contestForm, description: e.target.value })}
-                  className="w-full rounded-2xl border border-white/15 bg-black/50 p-4 text-xs font-mono text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none leading-relaxed transition"
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 text-xs font-mono text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none leading-relaxed transition"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a] mb-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
                     Duration (Minutes) *
                   </label>
                   <input
@@ -383,36 +384,36 @@ export default function ContestsWorkspace({
                     max={1440}
                     value={contestForm.durationMinutes}
                     onChange={(e) => setContestForm({ ...contestForm, durationMinutes: e.target.value })}
-                    className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold font-mono text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a] mb-2">
-                    Start Date & Time *
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
+                    Start Date &amp; Time *
                   </label>
                   <input
                     type="datetime-local"
                     value={contestForm.startTime}
                     onChange={(e) => setContestForm({ ...contestForm, startTime: e.target.value })}
-                    className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-mono text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a] mb-2">
-                    End Date & Time *
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
+                    End Date &amp; Time *
                   </label>
                   <input
                     type="datetime-local"
                     value={contestForm.endTime}
                     onChange={(e) => setContestForm({ ...contestForm, endTime: e.target.value })}
-                    className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-mono text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Quick Preset Buttons */}
-              <div className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block">
+              <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block">
                   ⚡ 1-Click Schedule Shortcuts:
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -428,7 +429,7 @@ export default function ContestsWorkspace({
                         durationMinutes: 60,
                       });
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-bold text-white hover:border-[#c5ff55] hover:text-[#c5ff55] transition"
+                    className="rounded-xl border border-gray-200 bg-white py-2 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                   >
                     Start LIVE Now (+1 Hour)
                   </button>
@@ -444,7 +445,7 @@ export default function ContestsWorkspace({
                         durationMinutes: 120,
                       });
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-bold text-white hover:border-[#c5ff55] hover:text-[#c5ff55] transition"
+                    className="rounded-xl border border-gray-200 bg-white py-2 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                   >
                     Start LIVE Now (+2 Hours)
                   </button>
@@ -460,7 +461,7 @@ export default function ContestsWorkspace({
                         durationMinutes: 1440,
                       });
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-bold text-white hover:border-[#c5ff55] hover:text-[#c5ff55] transition"
+                    className="rounded-xl border border-gray-200 bg-white py-2 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                   >
                     All-Day Hackathon (+24h)
                   </button>
@@ -471,36 +472,36 @@ export default function ContestsWorkspace({
 
           {/* Right Live Preview: 4 cols */}
           <div className="lg:col-span-4 space-y-6">
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl space-y-4">
-              <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
-                <Trophy size={14} className="text-[#c5ff55]" /> Contest Card Live Preview
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#0A0E1A] flex items-center gap-2">
+                <Trophy size={14} className="text-[#E5322D]" /> Contest Card Live Preview
               </h3>
 
-              <div className="rounded-2xl border border-white/15 bg-black/40 p-5 space-y-3">
+              <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] text-[#788874]">
+                  <span className="font-mono text-[10px] text-[#5A6478]">
                     {isEditing ? `TOURNAMENT #${editingContestId}` : "NEW TOURNAMENT"}
                   </span>
-                  <span className="rounded-full bg-[#c5ff55]/15 border border-[#c5ff55]/30 px-2 py-0.5 text-[10px] font-black text-[#c5ff55]">
+                  <span className="rounded-full bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#B91C1C]">
                     {contestForm.durationMinutes || 120} MINS
                   </span>
                 </div>
 
-                <div className="font-black text-white text-base">
+                <div className="font-heading font-extrabold text-[#0A0E1A] text-base">
                   {contestForm.title || "Contest Title Placeholder"}
                 </div>
 
-                <p className="text-xs text-[#aab1a1] line-clamp-3">
+                <p className="text-xs text-[#5A6478] line-clamp-3">
                   {contestForm.description || "Contest premise and description will appear here."}
                 </p>
 
-                <div className="border-t border-white/10 pt-3 text-[10px] text-[#788874] space-y-1">
+                <div className="border-t border-gray-200 pt-3 text-[10px] text-[#5A6478] space-y-1">
                   <div>
-                    <span className="font-bold text-white/70">Start:</span>{" "}
+                    <span className="font-bold text-[#0A0E1A]">Start:</span>{" "}
                     {contestForm.startTime ? new Date(contestForm.startTime).toLocaleString() : "Not set"}
                   </div>
                   <div>
-                    <span className="font-bold text-white/70">End:</span>{" "}
+                    <span className="font-bold text-[#0A0E1A]">End:</span>{" "}
                     {contestForm.endTime ? new Date(contestForm.endTime).toLocaleString() : "Not set"}
                   </div>
                 </div>
@@ -518,7 +519,7 @@ export default function ContestsWorkspace({
   if (viewMode === "problem_adder" && selectedContestForProblem) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between border-b border-white/10 pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -526,15 +527,15 @@ export default function ContestsWorkspace({
                 setViewMode("list");
                 setSelectedContestForProblem(null);
               }}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#aab1a1] hover:text-white"
+              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-[#5A6478] hover:text-[#0A0E1A]"
             >
               <ArrowLeft size={14} /> Back
             </button>
             <div>
-              <div className="text-[10px] font-black uppercase tracking-wider text-[#788874]">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478]">
                 Tournament Problem Engineering
               </div>
-              <h2 className="text-xl font-black text-white">
+              <h2 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                 Attach Problem to: {selectedContestForProblem.title}
               </h2>
             </div>
@@ -544,15 +545,15 @@ export default function ContestsWorkspace({
             type="button"
             onClick={handleSaveContestProblem}
             disabled={saving || !contestProblemForm.title.trim()}
-            className="rounded-xl bg-[#c5ff55] px-6 py-2.5 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] transition"
+            className="rounded-xl bg-[#E5322D] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] transition disabled:opacity-50"
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : "Attach Problem"}
           </button>
         </div>
 
-        <div className="rounded-3xl border border-white/10 bg-[#161a14] p-8 space-y-5 max-w-4xl">
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 space-y-5 max-w-4xl shadow-xs">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[#8f9d8a] mb-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
               Problem Title *
             </label>
             <input
@@ -561,72 +562,72 @@ export default function ContestsWorkspace({
               placeholder="e.g. Knight's Minimum Chess Moves"
               value={contestProblemForm.title}
               onChange={(e) => setContestProblemForm({ ...contestProblemForm, title: e.target.value })}
-              className="w-full rounded-2xl border border-white/15 bg-black/50 p-4 font-bold text-white focus:border-[#c5ff55] focus:outline-none"
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3.5 font-bold text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Difficulty</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Difficulty</label>
               <select
                 value={contestProblemForm.difficulty}
                 onChange={(e) => setContestProblemForm({ ...contestProblemForm, difficulty: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold text-white"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold text-[#0A0E1A]"
               >
-                <option value="EASY" className="bg-[#161a14]">EASY</option>
-                <option value="MEDIUM" className="bg-[#161a14]">MEDIUM</option>
-                <option value="HARD" className="bg-[#161a14]">HARD</option>
+                <option value="EASY">EASY</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HARD">HARD</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Points</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Points</label>
               <input
                 type="number"
                 value={contestProblemForm.points}
                 onChange={(e) => setContestProblemForm({ ...contestProblemForm, points: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold font-mono text-white"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold font-mono text-[#0A0E1A]"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Time Limit (s)</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Time Limit (s)</label>
               <input
                 type="number"
                 value={contestProblemForm.timeLimit}
                 onChange={(e) => setContestProblemForm({ ...contestProblemForm, timeLimit: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold font-mono text-white"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold font-mono text-[#0A0E1A]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-2">Problem Statement *</label>
+            <label className="block text-xs font-bold uppercase text-[#5A6478] mb-2">Problem Statement *</label>
             <textarea
               rows={8}
               required
               placeholder="State the algorithmic challenge, rules, input constraints..."
               value={contestProblemForm.description}
               onChange={(e) => setContestProblemForm({ ...contestProblemForm, description: e.target.value })}
-              className="w-full rounded-2xl border border-white/15 bg-black/50 p-4 text-xs font-mono text-white focus:border-[#c5ff55] focus:outline-none leading-relaxed"
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 text-xs font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none leading-relaxed"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Sample Input</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Sample Input</label>
               <textarea
                 rows={3}
                 value={contestProblemForm.sampleInput}
                 onChange={(e) => setContestProblemForm({ ...contestProblemForm, sampleInput: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 font-mono text-xs text-[#c5ff55]"
+                className="w-full rounded-xl border border-[#1F2A3F] bg-[#131A2A] p-3 font-mono text-xs text-[#00E5A0]"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Sample Output</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Sample Output</label>
               <textarea
                 rows={3}
                 value={contestProblemForm.sampleOutput}
                 onChange={(e) => setContestProblemForm({ ...contestProblemForm, sampleOutput: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 font-mono text-xs text-white"
+                className="w-full rounded-xl border border-[#1F2A3F] bg-[#131A2A] p-3 font-mono text-xs text-[#F5F7FA]"
               />
             </div>
           </div>
@@ -643,10 +644,10 @@ export default function ContestsWorkspace({
       {/* Top Header & Stats */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-black text-white flex items-center gap-2.5">
-            <Trophy size={22} className="text-[#c5ff55]" /> Contests & Tournaments Orchestrator
+          <h2 className="font-heading text-xl font-extrabold text-[#0A0E1A] flex items-center gap-2.5">
+            <Trophy size={22} className="text-[#E5322D]" /> Contests &amp; Tournaments Orchestrator
           </h2>
-          <p className="text-xs text-[#aab1a1] mt-0.5">
+          <p className="text-xs text-[#5A6478] mt-0.5">
             Manage rated coding tournaments, live schedules, proctoring parameters, and attached problems.
           </p>
         </div>
@@ -654,7 +655,7 @@ export default function ContestsWorkspace({
         <button
           type="button"
           onClick={() => handleOpenStudio()}
-          className="inline-flex items-center gap-2 rounded-2xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#0c0f0a] shadow-lg shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] transition"
         >
           <Plus size={16} /> Create Tournament Studio
         </button>
@@ -662,40 +663,34 @@ export default function ContestsWorkspace({
 
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className={`rounded-2xl border p-4 shadow-sm ${isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white"}`}>
-          <div className={`text-[11px] font-bold ${isNight ? "text-[#788874]" : "text-slate-500"}`}>Total Tournaments</div>
-          <div className={`text-2xl font-black mt-1 ${isNight ? "text-white" : "text-slate-900"}`}>{contests.length}</div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+          <div className="text-[11px] font-bold text-[#5A6478]">Total Tournaments</div>
+          <div className="text-2xl font-extrabold font-mono mt-1 text-[#0A0E1A]">{contests.length}</div>
         </div>
-        <div className={`rounded-2xl border p-4 shadow-sm ${isNight ? "border-emerald-500/20 bg-emerald-500/5" : "border-emerald-200 bg-emerald-50"}`}>
-          <div className={`text-[11px] font-bold ${isNight ? "text-emerald-400" : "text-emerald-700"}`}>Live Active</div>
-          <div className={`text-2xl font-black mt-1 ${isNight ? "text-white" : "text-emerald-900"}`}>{liveCount}</div>
+        <div className="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 shadow-xs">
+          <div className="text-[11px] font-bold text-[#065F46]">Live Active</div>
+          <div className="text-2xl font-extrabold font-mono mt-1 text-[#065F46]">{liveCount}</div>
         </div>
-        <div className={`rounded-2xl border p-4 shadow-sm ${isNight ? "border-amber-500/20 bg-amber-500/5" : "border-amber-200 bg-amber-50"}`}>
-          <div className={`text-[11px] font-bold ${isNight ? "text-amber-400" : "text-amber-700"}`}>Upcoming Scheduled</div>
-          <div className={`text-2xl font-black mt-1 ${isNight ? "text-white" : "text-amber-900"}`}>{upcomingCount}</div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-xs">
+          <div className="text-[11px] font-bold text-amber-800">Upcoming Scheduled</div>
+          <div className="text-2xl font-extrabold font-mono mt-1 text-amber-900">{upcomingCount}</div>
         </div>
-        <div className={`rounded-2xl border p-4 shadow-sm ${isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white"}`}>
-          <div className={`text-[11px] font-bold ${isNight ? "text-[#788874]" : "text-slate-500"}`}>Completed</div>
-          <div className={`text-2xl font-black mt-1 ${isNight ? "text-white" : "text-slate-900"}`}>{completedCount}</div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+          <div className="text-[11px] font-bold text-[#5A6478]">Completed</div>
+          <div className="text-2xl font-extrabold font-mono mt-1 text-[#0A0E1A]">{completedCount}</div>
         </div>
       </div>
 
       {/* Search & Filter Bar */}
-      <div className={`flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border p-3 shadow-sm ${
-        isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white"
-      }`}>
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-xs">
         <div className="relative flex-1">
-          <Search size={15} className={`absolute left-3.5 top-3 ${isNight ? "text-[#5a6b56]" : "text-slate-400"}`} />
+          <Search size={15} className="absolute left-3.5 top-3 text-[#5A6478]" />
           <input
             type="text"
             placeholder="Search tournament by title, ID, or keywords..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full rounded-xl border pl-10 pr-4 py-2 text-xs focus:outline-none transition ${
-              isNight
-                ? "border-white/10 bg-black/40 text-white placeholder-[#5a6b56] focus:border-[#c5ff55]"
-                : "border-slate-200 bg-slate-50 text-slate-900 placeholder-slate-400 focus:border-emerald-600"
-            }`}
+            className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] pl-10 pr-4 py-2 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
           />
         </div>
 
@@ -710,14 +705,10 @@ export default function ContestsWorkspace({
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition whitespace-nowrap border ${
                 statusFilter === tab.id
-                  ? isNight
-                    ? "bg-[#c5ff55] text-[#0c0f0a] font-black"
-                    : "bg-emerald-600 text-white font-black"
-                  : isNight
-                  ? "bg-white/5 border border-white/10 text-[#aab1a1] hover:text-white"
-                  : "bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900"
+                  ? "bg-[#E5322D] border-[#E5322D] text-white"
+                  : "bg-[#F8FAFC] border-gray-200 text-[#5A6478] hover:text-[#0A0E1A]"
               }`}
             >
               {tab.label}
@@ -729,10 +720,8 @@ export default function ContestsWorkspace({
       {/* Tournaments Grid / Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredContests.length === 0 ? (
-          <div className={`col-span-full py-16 text-center text-xs rounded-3xl border ${
-            isNight ? "border-white/10 bg-[#161a14] text-[#8f9d8a]" : "border-slate-200 bg-white text-slate-500"
-          }`}>
-            <Trophy size={32} className={`mx-auto mb-2 ${isNight ? "text-[#5a6b56]" : "text-slate-400"}`} />
+          <div className="col-span-full py-16 text-center text-xs rounded-2xl border border-gray-200 bg-white text-[#5A6478]">
+            <Trophy size={32} className="mx-auto mb-2 text-gray-400" />
             No tournaments match the selected filters.
           </div>
         ) : (
@@ -744,71 +733,53 @@ export default function ContestsWorkspace({
             return (
               <div
                 key={c.id}
-                className={`group flex flex-col justify-between rounded-3xl border p-6 transition shadow-xs hover:shadow-lg ${
-                  isNight
-                    ? "border-white/10 bg-[#161a14] hover:border-[#c5ff55]/40 hover:shadow-[#c5ff55]/5"
-                    : "border-slate-200 bg-white hover:border-emerald-500 hover:shadow-emerald-500/10"
-                }`}
+                className="group flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-6 transition shadow-xs hover:-translate-y-0.5 hover:border-[#E5322D]/50 hover:shadow-md"
               >
                 <div>
                   {/* Top Badges */}
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-lg border ${
-                        isNight
-                          ? "text-[#c5ff55] bg-black/40 border-white/10"
-                          : "text-emerald-800 bg-emerald-50 border-emerald-200"
-                      }`}>
+                  <div className="flex items-center justify-between mb-3 gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg border text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]">
                         #{c.id}
                       </span>
                       {isLive && (
-                        <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] px-2.5 py-0.5 text-[10px] font-bold uppercase">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#059669] animate-pulse" />
                           LIVE NOW
                         </span>
                       )}
                       {status === "UPCOMING" && (
-                        <span className="flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 px-2.5 py-0.5 text-[10px] font-bold uppercase">
+                        <span className="flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold uppercase">
                           <Clock size={10} /> UPCOMING
                         </span>
                       )}
                       {isCompleted && (
-                        <span className="flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 px-2.5 py-0.5 text-[10px] font-bold uppercase">
+                        <span className="flex items-center gap-1 rounded-full bg-gray-100 border border-gray-200 text-[#5A6478] px-2.5 py-0.5 text-[10px] font-bold uppercase">
                           <History size={10} /> COMPLETED
                         </span>
                       )}
                     </div>
 
-                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono border ${
-                      isNight
-                        ? "bg-white/5 border-white/10 text-[#aab1a1]"
-                        : "bg-slate-100 border-slate-200 text-slate-600"
-                    }`}>
+                    <span className="rounded-full px-2.5 py-0.5 text-[10px] font-mono border bg-[#F8FAFC] border-gray-200 text-[#5A6478]">
                       {c.durationMinutes || 120} MINS
                     </span>
                   </div>
 
-                  <h3 className={`text-base font-black transition mb-1.5 ${
-                    isNight ? "text-white group-hover:text-[#c5ff55]" : "text-slate-900 group-hover:text-emerald-700"
-                  }`}>
+                  <h3 className="font-heading text-base font-extrabold text-[#0A0E1A] group-hover:text-[#E5322D] transition mb-1.5">
                     <Link to={`/contests/${c.id}`}>{c.title}</Link>
                   </h3>
 
-                  <p className={`text-xs line-clamp-2 leading-relaxed mb-4 ${
-                    isNight ? "text-[#aab1a1]" : "text-slate-600"
-                  }`}>
+                  <p className="text-xs line-clamp-2 leading-relaxed mb-4 text-[#5A6478]">
                     {c.description || "No description provided."}
                   </p>
 
-                  <div className={`border-t pt-3 grid grid-cols-2 gap-2 text-[10px] ${
-                    isNight ? "border-white/10 text-[#788874]" : "border-slate-100 text-slate-500"
-                  }`}>
+                  <div className="border-t border-gray-100 pt-3 grid grid-cols-2 gap-2 text-[10px] text-[#5A6478]">
                     <div>
-                      <span className={`font-bold block ${isNight ? "text-[#8f9d8a]" : "text-slate-700"}`}>Start Date:</span>
+                      <span className="font-bold block text-[#0A0E1A]">Start Date:</span>
                       {c.startTime ? new Date(c.startTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "TBD"}
                     </div>
                     <div>
-                      <span className={`font-bold block ${isNight ? "text-[#8f9d8a]" : "text-slate-700"}`}>
+                      <span className="font-bold block text-[#0A0E1A]">
                         {isCompleted ? "Ended At:" : "End Date:"}
                       </span>
                       {c.endTime ? new Date(c.endTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "TBD"}
@@ -817,80 +788,53 @@ export default function ContestsWorkspace({
                 </div>
 
                 {/* Bottom Action Controls */}
-                <div className={`mt-5 pt-4 border-t flex flex-wrap items-center justify-between gap-2 ${
-                  isNight ? "border-white/10" : "border-slate-100"
-                }`}>
+                <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    {/* EDIT BUTTON (Opens Full-Page Studio) */}
                     <button
                       type="button"
                       onClick={() => handleOpenStudio(c)}
-                      className={`flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                        isNight
-                          ? "border-white/15 bg-white/5 text-white hover:border-[#c5ff55] hover:text-[#c5ff55]"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-600 hover:text-emerald-700"
-                      }`}
+                      className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                     >
                       <Edit3 size={12} /> Edit Studio
                     </button>
 
-                    {/* Attach Problem Button */}
                     <button
                       type="button"
                       onClick={() => handleOpenAddProblem(c)}
-                      className={`flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                        isNight
-                          ? "border-white/15 bg-white/5 text-[#aab1a1] hover:text-white hover:border-white/30"
-                          : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 hover:border-slate-300"
-                      }`}
+                      className="flex items-center gap-1 rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#0A0E1A] hover:bg-gray-100 transition"
                     >
                       <Code2 size={12} /> Add Problem
                     </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {/* Live Duration Quick Extender */}
                     {isLive && (
                       <button
                         type="button"
                         onClick={() => handleExtendDuration(c, 60)}
                         disabled={actionLoadingId === `ext-${c.id}`}
-                        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
-                          isNight
-                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
-                            : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                        }`}
+                        className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-bold text-[#065F46] hover:bg-emerald-100 transition"
                       >
                         +60m
                       </button>
                     )}
 
-                    {/* Make Live Now if completed or upcoming */}
                     {!isLive && (
                       <button
                         type="button"
                         onClick={() => handleMakeLive(c, 120)}
                         disabled={actionLoadingId === `live-${c.id}`}
-                        className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black uppercase transition ${
-                          isNight
-                            ? "bg-[#c5ff55] text-[#0c0f0a] hover:bg-[#d5ff83] shadow-md shadow-[#c5ff55]/20"
-                            : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-md shadow-emerald-600/20"
-                        }`}
+                        className="flex items-center gap-1 rounded-xl bg-[#059669] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#047857] shadow-xs transition"
                       >
                         <Zap size={12} /> Make Live
                       </button>
                     )}
 
-                    {/* Delete */}
                     <button
                       type="button"
                       onClick={() => handleDeleteContest(c.id, c.title)}
                       disabled={actionLoadingId === `del-${c.id}`}
-                      className={`rounded-xl border p-1.5 transition ${
-                        isNight
-                          ? "border-rose-500/20 bg-rose-500/5 text-rose-400 hover:bg-rose-500/20"
-                          : "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                      }`}
+                      className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#E5322D] hover:bg-[#FEE2E2] transition"
                       title="Delete Tournament"
                     >
                       <Trash2 size={14} />

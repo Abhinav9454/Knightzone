@@ -39,7 +39,8 @@ public class QuizAttemptController {
     @Operation(summary = "Get quiz attempt by id", responses = {
             @ApiResponse(responseCode = "200", description = "Attempt returned") })
     public QuizAttemptDTO getAttemptById(@PathVariable Long id) {
-        return quizAttemptService.getAttemptById(id);
+        String email = com.collegecontest.config.SecurityUtils.requireAuthenticatedEmail();
+        return quizAttemptService.getAttemptById(id, email);
     }
 
     @GetMapping("/my")

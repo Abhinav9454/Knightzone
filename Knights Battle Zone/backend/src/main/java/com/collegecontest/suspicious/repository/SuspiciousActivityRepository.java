@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface SuspiciousActivityRepository extends JpaRepository<SuspiciousActivity, Long> {
     List<SuspiciousActivity> findByResolvedFalse();
+
+    List<SuspiciousActivity> findByUserIdAndResolvedFalse(Long userId);
 }

@@ -61,8 +61,8 @@ public class JobController {
 
     @GetMapping("/{jobId}/applications")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<Application> getApplications(@PathVariable Long jobId) {
-        return applicationService.getApplicationsForJob(jobId);
+    public List<Map<String, Object>> getApplications(@PathVariable Long jobId) {
+        return applicationService.getEnrichedApplicationsForJob(jobId);
     }
 
     private User currentUser() {

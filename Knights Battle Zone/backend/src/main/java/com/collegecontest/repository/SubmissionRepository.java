@@ -15,6 +15,8 @@ import java.util.Optional;
 public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     List<Submission> findByUserIdAndProblemId(Long userId, Long problemId);
 
+    List<Submission> findByUserIdAndProblemIdOrderBySubmittedAtDesc(Long userId, Long problemId);
+
     List<Submission> findByProblemIdOrderBySubmittedAtDesc(Long problemId);
 
     List<Submission> findByUserIdOrderBySubmittedAtDesc(Long userId);
@@ -83,4 +85,11 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
             "WHERE user_id = :userId AND submitted_at >= :since " +
             "GROUP BY DATE(submitted_at)", nativeQuery = true)
     List<Object[]> countDailySubmissionsByUserId(@Param("userId") Long userId, @Param("since") LocalDateTime since);
+
+    @Query(value = "SELECT user_id, DATE(submitted_at) as sub_date " +
+            "FROM submissions " +
+            "WHERE submitted_at >= :since " +
+            "GROUP BY user_id, DATE(submitted_at) " +
+            "ORDER BY user_id, sub_date DESC", nativeQuery = true)
+    List<Object[]> findDistinctActiveDatesSince(@Param("since") LocalDateTime since);
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useState, useEffect } from "react";
 import { authApi } from "../services/api";
 
 const AuthContext = createContext(null);
@@ -21,6 +21,12 @@ const parseJwt = (token) => {
   }
 };
 
+const isTokenExpired = (token) => {
+  const claims = parseJwt(token);
+  if (!claims || !claims.exp) return true;
+  return claims.exp * 1000 <= Date.now();
+};
+
 const normalizeRole = (role) => {
   if (!role) return "USER";
   const upper = String(role).toUpperCase();
@@ -28,10 +34,23 @@ const normalizeRole = (role) => {
 };
 
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => authApi.getToken());
+  const [token, setToken] = useState(() => {
+    const savedToken = authApi.getToken();
+    if (!savedToken) return null;
+    if (isTokenExpired(savedToken) && !localStorage.getItem("kbz_refresh_token")) {
+      localStorage.removeItem("kbz_token");
+      localStorage.removeItem("kbz_user");
+      return null;
+    }
+    return savedToken;
+  });
+
   const [user, setUser] = useState(() => {
     const saved = authApi.getCurrentUser();
     const tokenVal = authApi.getToken();
+    if (!tokenVal || (isTokenExpired(tokenVal) && !localStorage.getItem("kbz_refresh_token"))) {
+      return null;
+    }
     const claims = parseJwt(tokenVal);
     if (saved) {
       return {
@@ -42,6 +61,32 @@ export const AuthProvider = ({ children }) => {
     return null;
   });
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const handleAuthCleared = () => {
+      setToken(null);
+      setUser(null);
+    };
+    const handleAuthUpdated = (event) => {
+      const data = event?.detail;
+      if (data?.token) {
+        setToken(data.token);
+        const claims = parseJwt(data.token);
+        if (data.user) {
+          setUser({
+            ...data.user,
+            role: normalizeRole(claims?.role || data.user.role),
+          });
+        }
+      }
+    };
+    window.addEventListener("kbz:auth-cleared", handleAuthCleared);
+    window.addEventListener("kbz:auth-updated", handleAuthUpdated);
+    return () => {
+      window.removeEventListener("kbz:auth-cleared", handleAuthCleared);
+      window.removeEventListener("kbz:auth-updated", handleAuthUpdated);
+    };
+  }, []);
 
   const login = async (credentials) => {
     setLoading(true);
@@ -93,15 +138,12 @@ export const AuthProvider = ({ children }) => {
     });
   };
 
-  const designatedAdminEmail = (
-    import.meta.env.VITE_ADMIN_EMAIL || "admin@knightzone.dev"
-  ).toLowerCase().trim();
-
-  const isAuthenticated = !!token;
-  const currentRole = normalizeRole(user?.role);
-  const isDesignatedAdminEmail =
-    !!user?.email && user.email.toLowerCase().trim() === designatedAdminEmail;
-  const isAdmin = currentRole === "ADMIN" || isDesignatedAdminEmail;
+  const tokenExpired = token ? isTokenExpired(token) : true;
+  const hasRefresh = !!localStorage.getItem("kbz_refresh_token");
+  const isAuthenticated = !!token && (!tokenExpired || hasRefresh);
+  const claims = parseJwt(token);
+  const currentRole = normalizeRole(claims?.role || user?.role);
+  const isAdmin = isAuthenticated && currentRole === "ADMIN";
   const isUser = !isAdmin;
 
   // Admin Mode state (defaults to true for admins, allows toggling preview)

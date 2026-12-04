@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   main:
@@ -9,8 +11,8 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:}
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/Unified_database?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
-    username: ${SPRING_DATASOURCE_USERNAME:unified_code_db}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/KBZ?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:KBZ}
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
@@ -44,6 +46,7 @@ jwt:
 # Common non-sensitive app settings
 server:
   port: ${PORT:${SERVER_PORT:8080}}
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
   servlet:
     context-path: /api
   compression:
@@ -98,9 +101,9 @@ app:
     enabled: ${APP_DB_ROUTING_ENABLED:false}
     read-only-transactions-only: ${APP_DB_ROUTING_READ_ONLY_TX_ONLY:true}
   bootstrap-admin:
-    enabled: ${BOOTSTRAP_ADMIN_ENABLED:true}
-    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:admin@knightzone.dev}
-    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:AdminKnight@2026!}
+    enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
 
 tracker:
   sync:

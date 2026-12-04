@@ -3,6 +3,8 @@ package com.collegecontest.livechat.model;
 import com.collegecontest.model.User;
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -23,6 +25,7 @@ public class LiveChatMessage {
     private LiveChatConversation conversation;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "sender_type", nullable = false, length = 16)
     private LiveChatSenderType senderType;
 

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   FileText,
@@ -7,25 +7,15 @@ import {
   Printer,
   Plus,
   Trash2,
-  CheckCircle2,
-  AlertCircle,
   Briefcase,
   GraduationCap,
   Code2,
   User,
   ShieldCheck,
-  ChevronRight,
-  Eye,
   RotateCcw,
-  ExternalLink,
-  Award,
-  Palette,
-  Type,
   Layout,
-  Share2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 
 const TEMPLATE_CATEGORIES = [
   "All Templates",
@@ -138,88 +128,53 @@ const ACCENT_COLORS = [
   { name: "Warm Amber", hex: "#d97706" },
 ];
 
-const SAMPLE_RESUME = {
-  fullName: "Alex Morgan",
-  headline: "Senior Software Engineer | Cloud Architecture & Distributed Systems",
-  email: "alex.morgan.cloud@example.com",
-  phone: "+1 (555) 382-9104",
-  location: "San Francisco, CA",
-  portfolio: "https://alexmorgan.dev",
-  github: "https://github.com/alexm-cloud",
-  linkedin: "https://linkedin.com/in/alexmorgan-cloud",
-  summary:
-    "High-impact Software Engineer with 4+ years of experience designing fault-tolerant microservices and low-latency full stack web architectures. Scaled distributed execution platform to 250k+ concurrent events while cutting average API response times by 42%. Strong focus on Java, Spring Boot, React, MySQL, Redis, and containerized deployments.",
-  experiences: [
-    {
-      id: 1,
-      role: "Senior Software Engineer",
-      company: "Apex Cloud Technologies",
-      duration: "2023 - Present",
-      location: "San Francisco, CA",
-      bullets: [
-        "Architected real-time WebSocket messaging engine handling 50,000+ simultaneous connections with sub-35ms latency.",
-        "Engineered async RabbitMQ message dispatch pipeline to isolate worker execution sandbox, reducing worker starvation by 46%.",
-        "Optimized complex SQL leaderboard queries using composite indexing and Redis sliding window caches, decreasing P99 latency from 1.4s to 65ms.",
-      ],
-    },
-    {
-      id: 2,
-      role: "Backend Systems Engineer",
-      company: "Nexus Data Labs",
-      duration: "2021 - 2023",
-      location: "Austin, TX",
-      bullets: [
-        "Developed resilient REST APIs in Java Spring Boot with OAuth2/JWT security filters and centralized token bucket rate-limiting.",
-        "Automated multi-stage Docker build containers and GitHub Actions CI/CD pipelines, accelerating deployment frequency by 3.5x.",
-      ],
-    },
-  ],
-  projects: [
-    {
-      id: 1,
-      name: "Distributed Code Judge & Sparring Arena",
-      tech: "Java, Spring Boot, React, Redis, Docker, RabbitMQ",
-      link: "https://github.com/alexm-cloud/distributed-engine",
-      bullets: [
-        "Built isolated code execution sandbox with CPU/Memory cgroups enforcing strict test case constraints across C++, Java, and Python.",
-        "Integrated real-time matchmaking queue with ELO rating algorithms and automated cheat detection telemetry.",
-      ],
-    },
-    {
-      id: 2,
-      name: "High-Volume Resume ATS Auditor & Parser",
-      tech: "Spring Boot, Python, FastAPI, React, TailwindCSS",
-      link: "https://github.com/alexm-cloud/ats-auditor",
-      bullets: [
-        "Implemented multi-layer keyword extraction and section-matching algorithm validating 50+ ATS compliance criteria in under 300ms.",
-      ],
-    },
-  ],
-  education: [
-    {
-      id: 1,
-      degree: "B.S. in Computer Science and Engineering",
-      institution: "University of California, Berkeley",
-      duration: "2017 - 2021",
-      score: "GPA: 3.85 / 4.0",
-    },
-  ],
+const createEmptyResume = (user) => ({
+  fullName: user?.name || "",
+  headline: "",
+  email: user?.email || "",
+  phone: "",
+  location: user?.location || "",
+  portfolio: user?.portfolioUrl || "",
+  github: user?.githubUrl || "",
+  linkedin: user?.linkedinUrl || "",
+  summary: "",
+  experiences: [],
+  projects: [],
+  education: [],
   skills: {
-    languages: "Java, JavaScript (ES6+), TypeScript, C++, Python, SQL",
-    frameworks: "Spring Boot, Spring Security, React 19, Node.js, TailwindCSS",
-    databases: "MySQL, PostgreSQL, Redis, MongoDB",
-    tools: "Docker, Docker Compose, Git, RabbitMQ, Linux, Postman, Maven, Kubernetes",
+    languages: "",
+    frameworks: "",
+    databases: "",
+    tools: "",
   },
-};
+});
 
 export default function ResumeBuilder() {
   const { user } = useAuth();
-  const { isNight } = useTheme();
 
-  const [resume, setResume] = useState(SAMPLE_RESUME);
+  const [resume, setResume] = useState(() => {
+    try {
+      const saved = localStorage.getItem("kbz_resume_draft");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return { ...createEmptyResume(user), ...parsed };
+      }
+    } catch {
+      // Ignore corrupt draft
+    }
+    return createEmptyResume(user);
+  });
   const [selectedTemplate, setSelectedTemplate] = useState("classic");
   const [selectedCategory, setSelectedCategory] = useState("All Templates");
   const [accentColor, setAccentColor] = useState("#0f172a");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("kbz_resume_draft", JSON.stringify(resume));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [resume]);
 
   // Live ATS Score Calculator
   const atsScore = useMemo(() => {
@@ -313,72 +268,109 @@ export default function ResumeBuilder() {
     }));
   };
 
+  const handleAddEducation = () => {
+    setResume((prev) => ({
+      ...prev,
+      education: [
+        ...(prev.education || []),
+        {
+          id: Date.now(),
+          school: "",
+          degree: "",
+          year: "",
+          gpa: "",
+        },
+      ],
+    }));
+  };
+
+  const handleRemoveEducation = (id) => {
+    setResume((prev) => ({
+      ...prev,
+      education: (prev.education || []).filter((e) => e.id !== id),
+    }));
+  };
+
   return (
-    <div className={`min-h-screen px-4 py-8 sm:px-6 lg:px-10 ${isNight ? "bg-[#0c0f0a] text-white" : "bg-[#f8faf6] text-slate-900"}`}>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0A0E1A] px-4 py-8 sm:px-6 lg:px-10">
       <div className="mx-auto max-w-7xl">
         {/* Header Controls */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/10 pb-6 print:hidden">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-gray-200 pb-6 print:hidden">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/30 px-3 py-1 text-xs font-black uppercase tracking-wider text-[#c5ff55] mb-2">
-              <Sparkles size={13} />
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#FEF2F2] border border-[#FECACA] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#B91C1C] mb-2">
+              <Sparkles size={13} className="text-[#E5322D]" />
               Multi-Template ATS Resume Studio
             </div>
-            <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
-              Knight <span className="text-[#c5ff55]">Resume Builder</span>
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight text-[#0A0E1A] sm:text-4xl">
+              Knight <span className="text-[#E5322D]">Resume Builder</span>
             </h1>
-            <p className="mt-1 text-xs sm:text-sm text-[#8f9d8a]">
-              Craft high-conversion technical resumes formatted in 6 distinct ATS-tested templates favored by Google, Amazon, and top tech employers.
+            <p className="mt-1 text-xs sm:text-sm text-[#5A6478] max-w-2xl">
+              Craft high-conversion technical resumes formatted in distinct ATS-tested templates favored by Google, Amazon, and top tech employers.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              onClick={() => setResume(SAMPLE_RESUME)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/10"
-              title="Pre-fill with verified sample tech resume"
+              onClick={() => {
+                localStorage.removeItem("kbz_resume_draft");
+                setResume(createEmptyResume(user));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0A0E1A] transition hover:bg-gray-50 shadow-2xs"
+              title="Reset all resume fields"
             >
-              <RotateCcw size={14} /> Fill Sample Resume
+              <RotateCcw size={14} className="text-[#5A6478]" /> Reset Resume
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadJson}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0A0E1A] transition hover:bg-gray-50 shadow-2xs"
+              title="Download structured JSON resume"
+            >
+              <Download size={14} className="text-[#5A6478]" /> Export JSON
             </button>
 
             <button
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] shadow-md shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] transition"
             >
               <Printer size={15} /> Print / Save PDF
             </button>
 
             <Link
               to="/resume-strength"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#c5ff55]/30 bg-[#c5ff55]/10 px-3.5 py-2 text-xs font-bold text-[#c5ff55] hover:bg-[#c5ff55]/20 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-bold text-[#065F46] hover:bg-emerald-100 transition"
             >
-              <ShieldCheck size={14} /> Audit in ATS Scanner
+              <ShieldCheck size={14} className="text-[#059669]" /> Audit in ATS Scanner
             </Link>
           </div>
         </div>
 
         {/* Template Selector Carousel / Bar */}
-        <div className="mt-6 rounded-3xl border border-white/10 bg-[#161a14] p-5 shadow-lg print:hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4 mb-4">
-            <div className="flex items-center gap-2">
-              <Layout size={18} className="text-[#c5ff55]" />
+        <div className="mt-6 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 shadow-xs print:hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-4 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
+                <Layout size={18} />
+              </div>
               <div>
-                <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                   Choose Template ({TEMPLATES.length} Styles)
                 </h3>
-                <p className="text-xs text-[#8f9d8a]">Switch layout instantly without losing your written content.</p>
+                <p className="text-xs text-[#5A6478]">Switch layout instantly without losing your written content.</p>
               </div>
             </div>
 
             {/* Accent Color Chooser */}
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#788874] mr-1">Accent:</span>
+              <span className="text-xs font-bold text-[#5A6478] mr-1">Accent:</span>
               {ACCENT_COLORS.map((col) => (
                 <button
                   key={col.hex}
                   onClick={() => setAccentColor(col.hex)}
                   title={col.name}
                   className={`h-6 w-6 rounded-full border-2 transition-transform ${
-                    accentColor === col.hex ? "scale-125 border-white ring-2 ring-[#c5ff55]" : "border-transparent hover:scale-110"
+                    accentColor === col.hex ? "scale-125 border-white ring-2 ring-[#E5322D]" : "border-white shadow-xs hover:scale-110"
                   }`}
                   style={{ backgroundColor: col.hex }}
                 />
@@ -387,18 +379,18 @@ export default function ResumeBuilder() {
           </div>
 
           {/* Quick Dropdown Section & Category Pills */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 mb-4 rounded-2xl bg-black/40 border border-white/10">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 mb-4 rounded-xl bg-[#F8FAFC] border border-gray-200">
             {/* Category Pills */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold text-[#788874] mr-1">Category:</span>
+              <span className="text-xs font-bold text-[#5A6478] mr-1">Category:</span>
               {TEMPLATE_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition border ${
                     selectedCategory === cat
-                      ? "bg-[#c5ff55] text-[#14170f] font-black shadow-sm"
-                      : "bg-white/5 text-[#aab1a1] hover:bg-white/10 hover:text-white"
+                      ? "bg-[#E5322D] border-[#E5322D] text-white shadow-2xs"
+                      : "bg-white border-gray-200 text-[#5A6478] hover:text-[#0A0E1A]"
                   }`}
                 >
                   {cat}
@@ -408,7 +400,7 @@ export default function ResumeBuilder() {
 
             {/* Dropdown Menu */}
             <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs font-bold text-[#788874]">Quick Pick:</span>
+              <span className="text-xs font-bold text-[#5A6478]">Quick Pick:</span>
               <select
                 value={selectedTemplate}
                 onChange={(e) => {
@@ -416,12 +408,12 @@ export default function ResumeBuilder() {
                   setSelectedTemplate(e.target.value);
                   if (tmpl) setAccentColor(tmpl.color);
                 }}
-                className="rounded-xl border border-white/20 bg-[#161a14] px-3 py-1.5 text-xs font-bold text-[#c5ff55] focus:border-[#c5ff55] focus:outline-none cursor-pointer"
+                className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A0E1A] focus:border-[#E5322D] focus:outline-none cursor-pointer"
               >
                 {TEMPLATE_CATEGORIES.filter((c) => c !== "All Templates").map((cat) => (
-                  <optgroup key={cat} label={`── ${cat} ──`} className="bg-[#161a14] text-[#aab1a1]">
+                  <optgroup key={cat} label={`── ${cat} ──`}>
                     {TEMPLATES.filter((t) => t.category === cat).map((t) => (
-                      <option key={t.id} value={t.id} className="bg-[#161a14] text-white">
+                      <option key={t.id} value={t.id}>
                         {t.name} ({t.badge})
                       </option>
                     ))}
@@ -431,7 +423,7 @@ export default function ResumeBuilder() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {(selectedCategory === "All Templates"
               ? TEMPLATES
               : TEMPLATES.filter((t) => t.category === selectedCategory)
@@ -444,22 +436,28 @@ export default function ResumeBuilder() {
                     setSelectedTemplate(tmpl.id);
                     setAccentColor(tmpl.color);
                   }}
-                  className={`flex flex-col justify-between p-3.5 rounded-2xl border text-left transition ${
+                  className={`flex flex-col justify-between p-3.5 rounded-xl border text-left transition ${
                     isSelected
-                      ? "bg-[#c5ff55]/15 border-[#c5ff55] shadow-md shadow-[#c5ff55]/10"
-                      : "bg-white/[0.02] border-white/10 hover:border-white/25 hover:bg-white/5"
+                      ? "bg-[#FEF2F2] border-[#E5322D] shadow-xs"
+                      : "bg-[#F8FAFC] border-gray-200 hover:border-gray-300 hover:bg-white"
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="h-3 w-3 rounded-full" style={{ backgroundColor: tmpl.color }} />
-                      <span className="text-[9px] font-black uppercase text-[#c5ff55] bg-[#c5ff55]/10 px-1.5 py-0.5 rounded">
+                      <span
+                        className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                          isSelected
+                            ? "text-[#B91C1C] bg-white border-[#FECACA]"
+                            : "text-[#5A6478] bg-white border-gray-200"
+                        }`}
+                      >
                         {tmpl.badge}
                       </span>
                     </div>
-                    <h4 className="text-xs font-black text-white">{tmpl.name}</h4>
+                    <h4 className="text-xs font-extrabold text-[#0A0E1A]">{tmpl.name}</h4>
                   </div>
-                  <p className="text-[10px] text-[#788874] mt-1.5 leading-snug line-clamp-2">{tmpl.desc}</p>
+                  <p className="text-[10px] text-[#5A6478] mt-1.5 leading-snug line-clamp-2">{tmpl.desc}</p>
                 </button>
               );
             })}
@@ -467,19 +465,19 @@ export default function ResumeBuilder() {
         </div>
 
         {/* ATS Score Live Bar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#161a14] px-5 py-3 shadow-sm print:hidden">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold uppercase text-[#788874]">Live ATS Score:</span>
-            <span className="flex items-center gap-1 text-sm font-black text-white bg-black/40 px-3 py-1 rounded-xl border border-white/10">
-              <span className={atsScore >= 85 ? "text-[#c5ff55]" : "text-amber-400"}>{atsScore}</span> / 100
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-3 shadow-2xs print:hidden">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs font-bold uppercase text-[#065F46]">Live ATS Score:</span>
+            <span className="flex items-center gap-1 text-sm font-extrabold font-mono text-[#0A0E1A] bg-white px-3 py-1 rounded-xl border border-[#A7F3D0]">
+              <span className={atsScore >= 85 ? "text-[#059669]" : "text-amber-600"}>{atsScore}</span> / 100
             </span>
-            <span className="text-xs font-bold text-[#c5ff55] bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-2.5 py-0.5 rounded-md">
+            <span className="text-xs font-bold text-[#065F46] bg-white border border-[#A7F3D0] px-2.5 py-0.5 rounded-md">
               {atsScore >= 85 ? "Tier 1 FAANG Ready" : "Solid Base"}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-[#8f9d8a]">
-            <span>Active Template: <b className="text-white capitalize">{selectedTemplate}</b></span>
+          <div className="flex items-center gap-3 text-xs text-[#065F46]">
+            <span>Active Template: <b className="text-[#0A0E1A] capitalize">{selectedTemplate}</b></span>
           </div>
         </div>
 
@@ -490,104 +488,126 @@ export default function ResumeBuilder() {
           {/* ========================================================= */}
           <div className="lg:col-span-6 space-y-6 print:hidden">
             {/* 1. Personal & Contact Info */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-              <div className="flex items-center gap-2 border-b border-white/10 pb-3 mb-4">
-                <User size={16} className="text-[#c5ff55]" />
-                <h3 className="text-sm font-black uppercase tracking-wider text-white">Contact & Header</h3>
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center gap-2 border-b border-gray-200 pb-3 mb-4">
+                <User size={16} className="text-[#E5322D]" />
+                <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Contact &amp; Header</h3>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Full Name</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Full Name</label>
                   <input
                     type="text"
                     value={resume.fullName}
                     onChange={(e) => setResume({ ...resume, fullName: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Target Headline</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Target Headline</label>
                   <input
                     type="text"
                     value={resume.headline}
                     onChange={(e) => setResume({ ...resume, headline: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Email Address</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Email Address</label>
                   <input
                     type="email"
                     value={resume.email}
                     onChange={(e) => setResume({ ...resume, email: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Phone Number</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Phone Number</label>
                   <input
                     type="text"
                     value={resume.phone}
                     onChange={(e) => setResume({ ...resume, phone: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Location (City, Country)</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Location (City, Country)</label>
                   <input
                     type="text"
                     value={resume.location}
                     onChange={(e) => setResume({ ...resume, location: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">GitHub / Code URL</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">GitHub / Code URL</label>
                   <input
                     type="text"
                     value={resume.github}
                     onChange={(e) => setResume({ ...resume, github: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:border-[#c5ff55] focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[#5A6478] font-bold block mb-1">LinkedIn URL</label>
+                  <input
+                    type="text"
+                    value={resume.linkedin}
+                    onChange={(e) => setResume({ ...resume, linkedin: e.target.value })}
+                    placeholder="https://linkedin.com/in/username"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[#5A6478] font-bold block mb-1">Portfolio Website</label>
+                  <input
+                    type="text"
+                    value={resume.portfolio}
+                    onChange={(e) => setResume({ ...resume, portfolio: e.target.value })}
+                    placeholder="https://yourdomain.dev"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
             </div>
 
             {/* 2. Professional Summary */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
                 <div className="flex items-center gap-2">
-                  <FileText size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">Professional Summary</h3>
+                  <FileText size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Professional Summary</h3>
                 </div>
-                <span className="text-[10px] text-[#788874]">ATS recommended: 40-70 words</span>
+                <span className="text-[10px] text-[#5A6478] font-mono">ATS recommended: 40-70 words</span>
               </div>
 
               <textarea
                 rows={4}
                 value={resume.summary}
                 onChange={(e) => setResume({ ...resume, summary: e.target.value })}
-                className="w-full rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-white focus:border-[#c5ff55] focus:outline-none leading-relaxed"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none leading-relaxed"
               />
             </div>
 
             {/* 3. Work Experience */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
                 <div className="flex items-center gap-2">
-                  <Briefcase size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">Experience</h3>
+                  <Briefcase size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Experience</h3>
                 </div>
 
                 <button
                   onClick={handleAddExperience}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#c5ff55] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#E5322D] hover:underline"
                 >
                   <Plus size={14} /> Add Role
                 </button>
@@ -595,8 +615,8 @@ export default function ResumeBuilder() {
 
               <div className="space-y-4">
                 {resume.experiences.map((exp, expIdx) => (
-                  <div key={exp.id} className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                  <div key={exp.id} className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
                       <input
                         type="text"
                         value={exp.role}
@@ -606,19 +626,19 @@ export default function ResumeBuilder() {
                           updated[expIdx].role = e.target.value;
                           setResume({ ...resume, experiences: updated });
                         }}
-                        className="font-bold text-xs text-white bg-transparent border-b border-white/10 pb-1 focus:outline-none focus:border-[#c5ff55]"
+                        className="flex-1 font-bold text-xs text-[#0A0E1A] bg-transparent border-b border-gray-300 pb-1 focus:outline-none focus:border-[#E5322D]"
                       />
 
                       <button
                         onClick={() => handleRemoveExperience(exp.id)}
-                        className="text-rose-400 hover:text-rose-300"
+                        className="text-[#5A6478] hover:text-[#E5322D] transition"
                         title="Remove role"
                       >
                         <Trash2 size={14} />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       <input
                         type="text"
                         value={exp.company}
@@ -628,7 +648,7 @@ export default function ResumeBuilder() {
                           updated[expIdx].company = e.target.value;
                           setResume({ ...resume, experiences: updated });
                         }}
-                        className="rounded-lg border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                        className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
                       />
                       <input
                         type="text"
@@ -639,12 +659,12 @@ export default function ResumeBuilder() {
                           updated[expIdx].duration = e.target.value;
                           setResume({ ...resume, experiences: updated });
                         }}
-                        className="rounded-lg border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                        className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-bold text-[#788874] block mb-1">
+                      <label className="text-[10px] font-bold text-[#5A6478] block mb-1">
                         Impact Bullets (One per line, include metrics)
                       </label>
                       <textarea
@@ -655,7 +675,7 @@ export default function ResumeBuilder() {
                           updated[expIdx].bullets = e.target.value.split("\n");
                           setResume({ ...resume, experiences: updated });
                         }}
-                        className="w-full rounded-lg border border-white/10 bg-black/40 p-2.5 text-xs text-white font-mono focus:outline-none"
+                        className="w-full rounded-lg border border-gray-200 bg-white p-2.5 text-xs text-[#0A0E1A] font-mono focus:outline-none focus:border-[#E5322D]"
                       />
                     </div>
                   </div>
@@ -664,16 +684,16 @@ export default function ResumeBuilder() {
             </div>
 
             {/* 4. Projects */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
                 <div className="flex items-center gap-2">
-                  <Code2 size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">Technical Projects</h3>
+                  <Code2 size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Technical Projects</h3>
                 </div>
 
                 <button
                   onClick={handleAddProject}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#c5ff55] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#E5322D] hover:underline"
                 >
                   <Plus size={14} /> Add Project
                 </button>
@@ -681,8 +701,8 @@ export default function ResumeBuilder() {
 
               <div className="space-y-4">
                 {resume.projects.map((proj, projIdx) => (
-                  <div key={proj.id} className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                  <div key={proj.id} className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
                       <input
                         type="text"
                         value={proj.name}
@@ -692,18 +712,18 @@ export default function ResumeBuilder() {
                           updated[projIdx].name = e.target.value;
                           setResume({ ...resume, projects: updated });
                         }}
-                        className="font-bold text-xs text-white bg-transparent border-b border-white/10 pb-1 focus:outline-none focus:border-[#c5ff55]"
+                        className="flex-1 font-bold text-xs text-[#0A0E1A] bg-transparent border-b border-gray-300 pb-1 focus:outline-none focus:border-[#E5322D]"
                       />
 
                       <button
                         onClick={() => handleRemoveProject(proj.id)}
-                        className="text-rose-400 hover:text-rose-300"
+                        className="text-[#5A6478] hover:text-[#E5322D] transition"
                       >
                         <Trash2 size={14} />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       <input
                         type="text"
                         value={proj.tech}
@@ -713,7 +733,7 @@ export default function ResumeBuilder() {
                           updated[projIdx].tech = e.target.value;
                           setResume({ ...resume, projects: updated });
                         }}
-                        className="rounded-lg border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                        className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
                       />
                       <input
                         type="text"
@@ -724,7 +744,7 @@ export default function ResumeBuilder() {
                           updated[projIdx].link = e.target.value;
                           setResume({ ...resume, projects: updated });
                         }}
-                        className="rounded-lg border border-white/10 bg-black/40 p-2 text-white focus:outline-none"
+                        className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
                       />
                     </div>
 
@@ -736,7 +756,7 @@ export default function ResumeBuilder() {
                         updated[projIdx].bullets = e.target.value.split("\n");
                         setResume({ ...resume, projects: updated });
                       }}
-                      className="w-full rounded-lg border border-white/10 bg-black/40 p-2 text-xs text-white font-mono focus:outline-none"
+                      className="w-full rounded-lg border border-gray-200 bg-white p-2 text-xs text-[#0A0E1A] font-mono focus:outline-none focus:border-[#E5322D]"
                     />
                   </div>
                 ))}
@@ -744,60 +764,143 @@ export default function ResumeBuilder() {
             </div>
 
             {/* 5. Technical Skills Matrix */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
-              <div className="flex items-center gap-2 border-b border-white/10 pb-3 mb-4">
-                <Code2 size={16} className="text-[#c5ff55]" />
-                <h3 className="text-sm font-black uppercase tracking-wider text-white">Skills Matrix</h3>
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center gap-2 border-b border-gray-200 pb-3 mb-4">
+                <Code2 size={16} className="text-[#E5322D]" />
+                <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Skills Matrix</h3>
               </div>
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Programming Languages</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Programming Languages</label>
                   <input
                     type="text"
                     value={resume.skills.languages}
                     onChange={(e) => setResume({ ...resume, skills: { ...resume.skills, languages: e.target.value } })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Frameworks & Libraries</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Frameworks &amp; Libraries</label>
                   <input
                     type="text"
                     value={resume.skills.frameworks}
                     onChange={(e) => setResume({ ...resume, skills: { ...resume.skills, frameworks: e.target.value } })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Databases & Infrastructure</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Databases &amp; Infrastructure</label>
                   <input
                     type="text"
                     value={resume.skills.databases}
                     onChange={(e) => setResume({ ...resume, skills: { ...resume.skills, databases: e.target.value } })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[#788874] font-bold block mb-1">Developer Tools & Platforms</label>
+                  <label className="text-[#5A6478] font-bold block mb-1">Developer Tools &amp; Platforms</label>
                   <input
                     type="text"
                     value={resume.skills.tools}
                     onChange={(e) => setResume({ ...resume, skills: { ...resume.skills, tools: e.target.value } })}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-white focus:outline-none"
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white"
                   />
                 </div>
               </div>
+            </div>
+
+            {/* 6. Education */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
+                <div className="flex items-center gap-2">
+                  <GraduationCap size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">Education</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddEducation}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#E5322D] hover:underline"
+                >
+                  <Plus size={14} /> Add Degree
+                </button>
+              </div>
+
+              {(resume.education || []).length === 0 ? (
+                <p className="text-xs text-[#5A6478]">No education entries added yet. Click &quot;Add Degree&quot; to include your university details.</p>
+              ) : (
+                <div className="space-y-3">
+                  {resume.education.map((edu, eduIdx) => (
+                    <div key={edu.id || eduIdx} className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          value={edu.school}
+                          placeholder="University / College Name"
+                          onChange={(e) => {
+                            const updated = [...resume.education];
+                            updated[eduIdx] = { ...updated[eduIdx], school: e.target.value };
+                            setResume({ ...resume, education: updated });
+                          }}
+                          className="flex-1 rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEducation(edu.id)}
+                          className="text-[#5A6478] hover:text-[#E5322D] transition p-1"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={edu.degree}
+                          placeholder="B.Tech CS / B.S."
+                          onChange={(e) => {
+                            const updated = [...resume.education];
+                            updated[eduIdx] = { ...updated[eduIdx], degree: e.target.value };
+                            setResume({ ...resume, education: updated });
+                          }}
+                          className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
+                        />
+                        <input
+                          type="text"
+                          value={edu.year}
+                          placeholder="2022 - 2026"
+                          onChange={(e) => {
+                            const updated = [...resume.education];
+                            updated[eduIdx] = { ...updated[eduIdx], year: e.target.value };
+                            setResume({ ...resume, education: updated });
+                          }}
+                          className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
+                        />
+                        <input
+                          type="text"
+                          value={edu.gpa}
+                          placeholder="GPA: 9.1/10"
+                          onChange={(e) => {
+                            const updated = [...resume.education];
+                            updated[eduIdx] = { ...updated[eduIdx], gpa: e.target.value };
+                            setResume({ ...resume, education: updated });
+                          }}
+                          className="rounded-lg border border-gray-200 bg-white p-2 text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           {/* ========================================================= */}
           {/* RIGHT COLUMN: DYNAMIC TEMPLATE RENDERER (lg:col-span-6) */}
           {/* ========================================================= */}
-          <div className="lg:col-span-6 sticky top-24">
+          <div className="lg:col-span-6 lg:sticky lg:top-20">
             <ResumePreviewSheet
               resume={resume}
               template={selectedTemplate}
@@ -819,7 +922,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "classic") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-b-2 border-slate-900 pb-3 text-center">
           <h2 className="text-2xl font-black uppercase tracking-tight text-slate-900">
             {resume.fullName || "Your Full Name"}
@@ -929,7 +1032,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "modern") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-l-4 pl-4 pb-2" style={{ borderColor: accentColor }}>
           <h2 className="text-2xl font-black tracking-tight" style={{ color: accentColor }}>
             {resume.fullName || "Your Full Name"}
@@ -1038,7 +1141,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "executive") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-serif min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-serif min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="bg-slate-900 text-white p-6 -mx-8 -mt-8 sm:-mx-10 sm:-mt-10 rounded-t-3xl text-center">
           <h2 className="text-2xl font-black uppercase tracking-widest text-white">
             {resume.fullName || "Your Full Name"}
@@ -1049,7 +1152,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
             {resume.email && <span>{resume.email}</span>}
             {resume.phone && <span>{resume.phone}</span>}
             {resume.location && <span>{resume.location}</span>}
-            {resume.linkedin && <span><a href={resume.linkedin} className="text-[#c5ff55] underline">LinkedIn</a></span>}
+            {resume.linkedin && <span><a href={resume.linkedin} className="text-emerald-300 underline">LinkedIn</a></span>}
           </div>
         </div>
 
@@ -1127,7 +1230,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "knight") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-b-4 border-emerald-600 pb-4 flex justify-between items-start">
           <div>
             <h2 className="text-2xl font-black uppercase tracking-tight text-slate-900">
@@ -1241,7 +1344,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "minimal") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="pb-4">
           <h2 className="text-2xl font-light tracking-tight text-slate-900">
             <b className="font-black">{resume.fullName.split(" ")[0]}</b> {resume.fullName.split(" ").slice(1).join(" ")}
@@ -1316,114 +1419,11 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   }
 
   // -------------------------------------------------------------
-  // TEMPLATE 6: COMPACT TWO-COLUMN (High-Density Split Layout)
-  // -------------------------------------------------------------
-  return (
-    <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
-      <div className="border-b-2 border-slate-900 pb-3 mb-4">
-        <h2 className="text-2xl font-black uppercase text-slate-900">{resume.fullName}</h2>
-        <p className="text-xs font-bold text-slate-700">{resume.headline}</p>
-      </div>
-
-      <div className="grid grid-cols-12 gap-6 items-start">
-        {/* Left Column (4 cols) */}
-        <div className="col-span-4 space-y-4 border-r border-slate-200 pr-4 text-xs">
-          <div>
-            <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Contact</h4>
-            <div className="text-[11px] text-slate-700 space-y-0.5 break-all">
-              <div>{resume.email}</div>
-              <div>{resume.phone}</div>
-              <div>{resume.location}</div>
-              {resume.github && <div><a href={resume.github} className="text-blue-600 underline">GitHub</a></div>}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Skills</h4>
-            <div className="text-[11px] text-slate-700 space-y-1">
-              <div><b>Languages:</b> {resume.skills.languages}</div>
-              <div><b>Frameworks:</b> {resume.skills.frameworks}</div>
-              <div><b>Databases:</b> {resume.skills.databases}</div>
-              <div><b>Tools:</b> {resume.skills.tools}</div>
-            </div>
-          </div>
-
-          {resume.education?.length > 0 && (
-            <div>
-              <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Education</h4>
-              {resume.education.map((edu) => (
-                <div key={edu.id} className="text-[11px] text-slate-700">
-                  <div className="font-bold text-slate-900">{edu.degree}</div>
-                  <div>{edu.institution}</div>
-                  <div className="text-slate-500">{edu.duration}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Right Column (8 cols) */}
-        <div className="col-span-8 space-y-4">
-          {resume.summary && (
-            <div>
-              <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Summary</h4>
-              <p className="text-[11px] text-slate-700 leading-relaxed">{resume.summary}</p>
-            </div>
-          )}
-
-          {resume.experiences?.length > 0 && (
-            <div>
-              <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Experience</h4>
-              <div className="space-y-3">
-                {resume.experiences.map((exp) => (
-                  <div key={exp.id}>
-                    <div className="flex justify-between items-baseline text-xs">
-                      <span className="font-bold text-slate-900">{exp.role}</span>
-                      <span className="text-[10px] text-slate-500">{exp.duration}</span>
-                    </div>
-                    <p className="text-[11px] font-medium text-slate-600">{exp.company}</p>
-                    <ul className="mt-1 list-disc list-outside pl-4 space-y-0.5 text-[11px] text-slate-700 leading-snug">
-                      {exp.bullets.filter(b => b.trim()).map((b, idx) => (
-                        <li key={idx}>{b}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {resume.projects?.length > 0 && (
-            <div>
-              <h4 className="font-black text-[10px] uppercase text-slate-500 tracking-wider mb-1">Key Projects</h4>
-              <div className="space-y-2.5">
-                {resume.projects.map((proj) => (
-                  <div key={proj.id}>
-                    <div className="flex justify-between items-baseline text-xs">
-                      <span className="font-bold text-slate-900">{proj.name}</span>
-                      {proj.link && <span className="text-[10px] text-blue-600 underline">Link</span>}
-                    </div>
-                    <ul className="mt-1 list-disc list-outside pl-4 space-y-0.5 text-[11px] text-slate-700 leading-snug">
-                      {proj.bullets.filter(b => b.trim()).map((b, idx) => (
-                        <li key={idx}>{b}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  // -------------------------------------------------------------
   // TEMPLATE 6: CLOUD & DEVOPS ARCHITECT
   // -------------------------------------------------------------
   if (template === "devops") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-b-4 border-sky-600 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="text-2xl font-black uppercase tracking-tight text-slate-900">
@@ -1542,7 +1542,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "data") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-l-4 border-purple-600 pl-4 pb-2">
           <h2 className="text-2xl font-black uppercase tracking-tight text-purple-900">
             {resume.fullName || "Your Full Name"}
@@ -1650,7 +1650,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "cyber") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-b-2 border-red-800 pb-3 flex justify-between items-baseline">
           <div>
             <h2 className="text-2xl font-black uppercase tracking-tight text-red-900">
@@ -1864,7 +1864,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // -------------------------------------------------------------
   if (template === "compact") {
     return (
-      <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-6 sm:p-8 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-6 sm:p-8 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
         <div className="border-b-2 border-slate-800 pb-2 mb-3">
           <h2 className="text-2xl font-black uppercase text-slate-900 leading-tight">
             {resume.fullName || "Your Full Name"}
@@ -1971,7 +1971,7 @@ function ResumePreviewSheet({ resume, template, accentColor }) {
   // TEMPLATE 11: PRODUCT & UX ENGINEER (Creative Showcase)
   // -------------------------------------------------------------
   return (
-    <div className="rounded-3xl border border-white/15 bg-white shadow-2xl text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
+    <div className="rounded-2xl border border-gray-200 bg-white shadow-lg text-slate-900 p-8 sm:p-10 font-sans min-h-[750px] print:m-0 print:p-0 print:border-none print:shadow-none">
       <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-transparent p-5 rounded-2xl border border-amber-500/20 mb-4">
         <h2 className="text-2xl font-black tracking-tight text-slate-900">
           {resume.fullName || "Your Full Name"}

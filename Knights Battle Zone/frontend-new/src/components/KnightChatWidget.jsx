@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   Bot,
@@ -11,38 +11,32 @@ import {
   ThumbsDown,
   Check,
   Copy,
-  RotateCcw,
   LifeBuoy,
   Clock,
   Star,
-  User,
   Shield,
-  AlertCircle,
-  HelpCircle,
-  Flame,
-  ChevronRight,
 } from "lucide-react";
 import { chatApi, liveChatApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 
 const QUICK_PROMPTS = [
-  { icon: "⚔️", label: "Arena 1v1 Battle rules", query: "How do 1v1 Speed Coding battles work in Knightzone Arena?" },
-  { icon: "🛡️", label: "Contest Proctoring rules", query: "What are the full-screen proctoring and anti-cheat rules for live contests?" },
-  { icon: "📄", label: "ATS Resume Tips", query: "How does the Knight ATS Resume Strength Auditor score my resume?" },
-  { icon: "⚡", label: "Algorithm complexities", query: "What is the time and space complexity of QuickSort vs MergeSort?" },
-  { icon: "🏆", label: "Leaderboard & Ratings", query: "How are rating points and global leaderboard ranks calculated?" },
+  { label: "Arena 1v1 Rules", query: "How do 1v1 Speed Coding battles work in Knightzone Arena?" },
+  { label: "Proctoring Guide", query: "What are the full-screen proctoring and anti-cheat rules for live contests?" },
+  { label: "ATS Resume Tips", query: "How does the Knight ATS Resume Strength Auditor score my resume?" },
+  { label: "Complexity Cheat Sheet", query: "What is the time and space complexity of QuickSort vs MergeSort?" },
+  { label: "Rating Calculation", query: "How are rating points and global leaderboard ranks calculated?" },
 ];
 
+const createTimestamp = () => new Date().toISOString();
+const createUserMessageId = () => "user-" + Date.now();
+
 export default function KnightChatWidget() {
-  const { user, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
+  const { isAuthenticated } = useAuth();
 
   const [isOpen, setIsOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("ai"); // "ai" | "live"
+  const [activeTab, setActiveTab] = useState("ai");
 
-  // AI Chatbot State
-  const [sessionId, setSessionId] = useState(() => {
+  const [sessionId] = useState(() => {
     const saved = localStorage.getItem("knight_chat_session");
     if (saved) return saved;
     const generated = "sess_" + Math.random().toString(36).slice(2, 10);
@@ -50,19 +44,18 @@ export default function KnightChatWidget() {
     return generated;
   });
 
-  const [aiMessages, setAiMessages] = useState([
+  const [aiMessages, setAiMessages] = useState(() => [
     {
       id: "welcome",
       sender: "bot",
-      text: "Hail, Knight! 🛡️ I am your **Knight AI Companion**. How can I help you today? Ask me about DSA algorithms, coding problems, contest rules, resume auditing, or platform features!",
-      timestamp: new Date().toISOString(),
+      text: "Hello Knight! I am your Knight AI Companion. Ask me about DSA algorithms, coding problems, contest rules, resume auditing, or platform features.",
+      timestamp: createTimestamp(),
     },
   ]);
   const [aiInput, setAiInput] = useState("");
   const [isAiTyping, setIsAiTyping] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState(null);
 
-  // Live Support State
   const [myConversations, setMyConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
   const [liveMessages, setLiveMessages] = useState([]);
@@ -77,6 +70,7 @@ export default function KnightChatWidget() {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackText, setFeedbackText] = useState("");
+  const [liveError, setLiveError] = useState("");
 
   const messagesEndRef = useRef(null);
 
@@ -85,36 +79,38 @@ export default function KnightChatWidget() {
   };
 
   useEffect(() => {
-    if (isOpen) {
-      scrollToBottom();
-    }
+    if (isOpen) scrollToBottom();
   }, [aiMessages, liveMessages, isOpen, activeTab, isAiTyping]);
 
-  // Load past AI history on mount
   useEffect(() => {
+    if (!isAuthenticated) return;
     let isMounted = true;
     chatApi
       .getHistory(sessionId)
       .then((history) => {
         if (!isMounted || !Array.isArray(history) || history.length === 0) return;
-        setAiMessages((prev) => {
-          const formatted = history.map((h, idx) => ({
-            id: `hist-${idx}`,
-            sender: h.sender === "user" ? "user" : "bot",
-            text: h.text,
-            timestamp: h.timestamp,
-          }));
-          return formatted;
-        });
+        const formatted = history.map((h, idx) => ({
+          id: `hist-${idx}`,
+          sender: h.sender === "user" ? "user" : "bot",
+          text: h.text,
+          timestamp: h.timestamp,
+        }));
+        setAiMessages(formatted);
       })
       .catch(() => {});
     return () => {
       isMounted = false;
     };
-  }, [sessionId]);
+  }, [sessionId, isAuthenticated]);
 
-  // Load Live Chat Conversations when tab switches to 'live'
-  const loadLiveConversations = async () => {
+  const loadLiveMessages = useCallback(async (convId) => {
+    try {
+      const msgs = await liveChatApi.getMessages(convId);
+      if (Array.isArray(msgs)) setLiveMessages(msgs);
+    } catch {}
+  }, []);
+
+  const loadLiveConversations = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
       const data = await liveChatApi.getMyConversations();
@@ -126,27 +122,18 @@ export default function KnightChatWidget() {
           loadLiveMessages(openConv.id);
         }
       }
-    } catch {
-      // Ignored for unauthenticated users
-    }
-  };
-
-  const loadLiveMessages = async (convId) => {
-    try {
-      const msgs = await liveChatApi.getMessages(convId);
-      if (Array.isArray(msgs)) {
-        setLiveMessages(msgs);
-      }
     } catch {}
-  };
+  }, [isAuthenticated, loadLiveMessages]);
 
   useEffect(() => {
     if (activeTab === "live" && isOpen && isAuthenticated) {
-      loadLiveConversations();
+      const t = setTimeout(() => {
+        loadLiveConversations();
+      }, 0);
+      return () => clearTimeout(t);
     }
-  }, [activeTab, isOpen, isAuthenticated]);
+  }, [activeTab, isOpen, isAuthenticated, loadLiveConversations]);
 
-  // Live Chat Auto-polling every 3.5s when active conversation exists
   useEffect(() => {
     if (!isOpen || activeTab !== "live" || !activeConversation || activeConversation.status === "CLOSED") {
       return;
@@ -155,18 +142,17 @@ export default function KnightChatWidget() {
       loadLiveMessages(activeConversation.id);
     }, 3500);
     return () => clearInterval(interval);
-  }, [isOpen, activeTab, activeConversation]);
+  }, [isOpen, activeTab, activeConversation, loadLiveMessages]);
 
-  // Send AI Message
   const handleSendAiMessage = async (customText = null) => {
     const textToSend = (customText || aiInput).trim();
     if (!textToSend || isAiTyping) return;
 
     const userMsg = {
-      id: "user-" + Date.now(),
+      id: createUserMessageId(),
       sender: "user",
       text: textToSend,
-      timestamp: new Date().toISOString(),
+      timestamp: createTimestamp(),
     };
 
     setAiMessages((prev) => [...prev, userMsg]);
@@ -181,7 +167,7 @@ export default function KnightChatWidget() {
 
       const replyText =
         res?.reply ||
-        "I have received your query. You can explore our Contest Arena, algorithmic problem bank, or test your ATS resume score in the navigation menu!";
+        "I received your query. You can explore our Contest Arena, algorithmic problem bank, or test your ATS resume score in the workspace menu.";
 
       setAiMessages((prev) => [
         ...prev,
@@ -192,37 +178,13 @@ export default function KnightChatWidget() {
           timestamp: res?.timestamp || new Date().toISOString(),
         },
       ]);
-    } catch (err) {
-      let geminiReply = null;
-      const key = import.meta.env.VITE_GEMINI_API_KEY;
-      if (key) {
-        try {
-          const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: textToSend }] }],
-              }),
-            }
-          );
-          if (geminiRes.ok) {
-            const data = await geminiRes.json();
-            geminiReply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          }
-        } catch (e) {
-          console.warn("Direct Gemini fallback error:", e);
-        }
-      }
-
-      // Fallback response if offline or backend error
+    } catch {
       setAiMessages((prev) => [
         ...prev,
         {
           id: "bot-" + Date.now(),
           sender: "bot",
-          text: geminiReply || `⚡ **Knight AI:** I received your query regarding "${textToSend}". Here is what you need to know:\n\n- **Contests & Quizzes:** Ensure you are in fullscreen mode with 0 window switches.\n- **ATS Resume Auditor:** Check your weak verbs and quantified metrics.\n- **Arena:** Join queue for rapid 1v1 coding battle.\n\nNeed human help? Switch to the **Live Support** tab above!`,
+          text: `Knight AI: Here are quick pointers for "${textToSend}":\n\n• Contests & Quizzes: Keep fullscreen active with 0 tab switches.\n• ATS Resume Audit: Quantify impact metrics and align keywords.\n• 1v1 Arena: Queue into speed coding battles anytime.\n\nNeed human help? Switch to Live Staff Chat above.`,
           timestamp: new Date().toISOString(),
         },
       ]);
@@ -231,7 +193,6 @@ export default function KnightChatWidget() {
     }
   };
 
-  // Feedback for AI
   const handleAiFeedback = async (msgId, rating) => {
     try {
       await chatApi.sendFeedback({ sessionId, rating, comment: `Feedback for message ${msgId}` });
@@ -241,14 +202,12 @@ export default function KnightChatWidget() {
     } catch {}
   };
 
-  // Copy Message Text
   const handleCopyMessage = (msgId, text) => {
     navigator.clipboard.writeText(text);
     setCopiedMessageId(msgId);
     setTimeout(() => setCopiedMessageId(null), 2000);
   };
 
-  // Create new Live Support Conversation
   const handleCreateSupportTicket = async (e) => {
     e.preventDefault();
     if (!isAuthenticated) return;
@@ -265,14 +224,13 @@ export default function KnightChatWidget() {
       setActiveConversation(conv);
       setMyConversations((prev) => [conv, ...prev]);
       loadLiveMessages(conv.id);
-    } catch (err) {
-      alert("Failed to start support ticket. Please try again.");
+    } catch {
+      setLiveError("Failed to start support ticket. Please try again.");
     } finally {
       setIsSendingLive(false);
     }
   };
 
-  // Send message to active Live Conversation
   const handleSendLiveMessage = async (e) => {
     e.preventDefault();
     if (!liveInput.trim() || !activeConversation || isSendingLive) return;
@@ -285,25 +243,23 @@ export default function KnightChatWidget() {
       setLiveMessages((prev) => [...prev, sent]);
       setLiveInput("");
     } catch (err) {
-      alert("Failed to send message: " + (err.response?.data?.message || err.message));
+      setLiveError("Failed to send message: " + (err.response?.data?.message || err.message));
     } finally {
       setIsSendingLive(false);
     }
   };
 
-  // Close Conversation
   const handleCloseConversation = async () => {
     if (!activeConversation) return;
     try {
       await liveChatApi.closeConversation(activeConversation.id);
       setActiveConversation((prev) => ({ ...prev, status: "CLOSED" }));
       setShowFeedbackModal(true);
-    } catch (err) {
-      alert("Failed to close conversation.");
+    } catch {
+      setLiveError("Failed to close conversation.");
     }
   };
 
-  // Submit Live Chat Feedback
   const handleSubmitFeedback = async () => {
     if (!activeConversation) return;
     try {
@@ -319,34 +275,30 @@ export default function KnightChatWidget() {
 
   return (
     <>
-      {/* Floating Trigger Button (Bottom Right) */}
+      {/* Floating Trigger Button */}
       {!isOpen && (
-        <div className="fixed bottom-6 right-6 z-50">
+        <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40">
           <button
             type="button"
             onClick={() => setIsOpen(true)}
-            className="group relative flex items-center gap-3 rounded-full bg-[#121610] p-3.5 pr-5 border border-[#c5ff55]/30 shadow-2xl shadow-[#c5ff55]/15 backdrop-blur-xl hover:border-[#c5ff55] hover:scale-105 active:scale-95 transition-all duration-300"
+            className="group flex items-center gap-3 rounded-full border border-[#E5E7EB] bg-white p-2.5 pr-4 shadow-lg transition-all duration-150 hover:-translate-y-0.5 hover:border-[#E5322D]"
           >
-            {/* Glowing Avatar */}
-            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#c5ff55] text-[#0c0f0a] font-black shadow-lg shadow-[#c5ff55]/30 group-hover:rotate-12 transition">
-              <Bot size={22} />
-              <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#c5ff55] opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-[#c5ff55]"></span>
-              </span>
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#E5322D] text-white shadow-sm">
+              <Bot size={20} />
+              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#059669]" />
             </div>
 
-            <div className="text-left">
+            <div className="hidden sm:block text-left">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                  Knight AI & Live Chat
+                <span className="text-xs font-bold text-[#0A0E1A]">
+                  Knight AI &amp; Support
                 </span>
-                <span className="rounded bg-[#c5ff55]/20 px-1.5 py-0.2 text-[9px] font-bold text-[#c5ff55]">
+                <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 text-[9px] font-bold text-[#065F46]">
                   ONLINE
                 </span>
               </div>
-              <p className="text-[10px] text-[#8f9d8a] flex items-center gap-1">
-                <Sparkles size={10} className="text-[#c5ff55]" /> Instant Help & 24/7 Support
+              <p className="text-[11px] text-[#5A6478] flex items-center gap-1">
+                <Sparkles size={10} className="text-[#E5322D]" /> Instant DSA &amp; Help
               </p>
             </div>
           </button>
@@ -355,87 +307,105 @@ export default function KnightChatWidget() {
 
       {/* Floating Chat Modal Panel */}
       {isOpen && (
-        <div className="fixed bottom-6 right-6 z-50 flex h-[620px] w-[95vw] sm:w-[440px] flex-col rounded-3xl border border-white/15 bg-[#0c0f0a]/95 text-white shadow-2xl backdrop-blur-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-300">
+        <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-50 flex h-[560px] max-h-[82dvh] w-[min(420px,calc(100vw-2rem))] flex-col rounded-2xl border border-[#E5E7EB] bg-white text-[#0A0E1A] shadow-2xl overflow-hidden">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-white/10 bg-[#121610] px-4 py-3.5">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
             <div className="flex items-center gap-3">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#c5ff55]/15 border border-[#c5ff55]/30 text-[#c5ff55]">
-                {activeTab === "ai" ? <Bot size={20} /> : <LifeBuoy size={20} />}
-                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[#c5ff55]"></span>
+              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
+                {activeTab === "ai" ? <Bot size={19} /> : <LifeBuoy size={19} />}
+                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#059669]" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-white">
+                  <h3 className="font-heading text-xs font-bold text-[#0A0E1A]">
                     {activeTab === "ai" ? "Knight AI Companion" : "Live Human Support"}
                   </h3>
-                  <span className="rounded bg-[#c5ff55]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#c5ff55]">
-                    PRO
+                  <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 text-[9px] font-bold text-[#065F46]">
+                    READY
                   </span>
                 </div>
-                <div className="text-[10px] text-[#8f9d8a]">
+                <p className="text-[11px] text-[#5A6478]">
                   {activeTab === "ai"
-                    ? "Intelligent DSA, Contests & Career Assistant"
+                    ? "DSA, Contests & Career Assistant"
                     : activeConversation
-                    ? `Ticket #${activeConversation.id} • ${activeConversation.status}`
+                    ? `Ticket #${activeConversation.id} · ${activeConversation.status}`
                     : "Connect with Staff & Moderators"}
-                </div>
+                </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1">
               <Link
                 to="/chat"
+                onClick={() => setIsOpen(false)}
                 title="Expand to Full Page Chat Hub"
-                className="rounded-lg p-1.5 text-[#8f9d8a] hover:bg-white/5 hover:text-white transition"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6478] hover:bg-[#E5E7EB]/60 hover:text-[#0A0E1A] transition"
               >
-                <Maximize2 size={16} />
+                <Maximize2 size={15} />
               </Link>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="rounded-lg p-1.5 text-[#8f9d8a] hover:bg-white/5 hover:text-white transition"
+                aria-label="Close chat widget"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6478] hover:bg-[#E5E7EB]/60 hover:text-[#0A0E1A] transition"
               >
-                <X size={18} />
+                <X size={17} />
               </button>
             </div>
           </div>
 
           {/* Mode Switcher Tabs */}
-          <div className="flex border-b border-white/10 bg-[#121610]/70 p-1.5 gap-1.5">
+          <div className="flex border-b border-[#E5E7EB] bg-[#F8FAFC] p-1.5 gap-1.5">
             <button
               type="button"
-              onClick={() => setActiveTab("ai")}
-              className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-bold transition ${
+              onClick={() => {
+                setLiveError("");
+                setActiveTab("ai");
+              }}
+              className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
                 activeTab === "ai"
-                  ? "bg-[#c5ff55] text-[#0c0f0a] shadow-sm shadow-[#c5ff55]/20 font-black"
-                  : "text-[#8f9d8a] hover:bg-white/5 hover:text-white"
+                  ? "bg-[#E5322D] text-white shadow-2xs"
+                  : "text-[#5A6478] hover:bg-white hover:text-[#0A0E1A]"
               }`}
             >
               <Bot size={14} /> Knight AI Bot
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("live")}
-              className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-bold transition ${
+              onClick={() => {
+                setLiveError("");
+                setActiveTab("live");
+              }}
+              className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
                 activeTab === "live"
-                  ? "bg-[#c5ff55] text-[#0c0f0a] shadow-sm shadow-[#c5ff55]/20 font-black"
-                  : "text-[#8f9d8a] hover:bg-white/5 hover:text-white"
+                  ? "bg-[#E5322D] text-white shadow-2xs"
+                  : "text-[#5A6478] hover:bg-white hover:text-[#0A0E1A]"
               }`}
             >
               <LifeBuoy size={14} /> Live Staff Chat
               {activeConversation && activeConversation.status !== "CLOSED" && (
-                <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
+                <span className="h-2 w-2 rounded-full bg-[#059669]" />
               )}
             </button>
           </div>
 
-          {/* ============================================================== */}
-          {/* TAB 1: KNIGHT AI CHATBOT                                      */}
-          {/* ============================================================== */}
+          {liveError && (
+            <div className="flex items-center justify-between gap-2 border-b border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[11px] font-medium text-[#B91C1C]">
+              <span>{liveError}</span>
+              <button
+                type="button"
+                onClick={() => setLiveError("")}
+                className="font-bold hover:underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* TAB 1: AI CHATBOT */}
           {activeTab === "ai" && (
-            <div className="flex flex-1 flex-col overflow-hidden">
-              {/* Messages Area */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 scrollbar-thin scrollbar-thumb-white/10">
+            <div className="flex flex-1 flex-col overflow-hidden bg-[#F8FAFC]">
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 {aiMessages.map((msg) => (
                   <div
                     key={msg.id}
@@ -443,41 +413,49 @@ export default function KnightChatWidget() {
                       msg.sender === "user" ? "items-end" : "items-start"
                     }`}
                   >
-                    <div className="flex items-end gap-2 max-w-[85%]">
+                    <div className="flex items-end gap-2 max-w-[86%]">
                       {msg.sender === "bot" && (
-                        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#c5ff55]/20 text-[#c5ff55]">
+                        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
                           <Bot size={13} />
                         </div>
                       )}
 
                       <div
-                        className={`rounded-2xl px-4 py-3 text-xs leading-relaxed transition ${
+                        className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                           msg.sender === "user"
-                            ? "bg-[#c5ff55] text-[#0c0f0a] font-semibold rounded-br-none shadow-md"
-                            : "bg-[#161a14] text-[#e0e4dc] border border-white/10 rounded-bl-none shadow-md"
+                            ? "bg-[#E5322D] text-white font-medium rounded-br-none shadow-2xs"
+                            : "bg-white text-[#0A0E1A] border border-[#E5E7EB] rounded-bl-none shadow-2xs"
                         }`}
                       >
                         <div className="whitespace-pre-wrap">{msg.text}</div>
 
-                        {/* Bot Message Actions */}
                         {msg.sender === "bot" && msg.id !== "welcome" && (
-                          <div className="mt-2.5 flex items-center justify-between border-t border-white/5 pt-1.5 text-[10px] text-[#788874]">
-                            <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                          <div className="mt-2 flex items-center justify-between border-t border-[#E5E7EB] pt-1.5 text-[10px] text-[#5A6478]">
+                            <span className="font-mono">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => handleCopyMessage(msg.id, msg.text)}
-                                title="Copy to clipboard"
-                                className="hover:text-white p-0.5 rounded transition"
+                                title="Copy"
+                                className="hover:text-[#0A0E1A] p-0.5 rounded transition"
                               >
-                                {copiedMessageId === msg.id ? <Check size={12} className="text-[#c5ff55]" /> : <Copy size={12} />}
+                                {copiedMessageId === msg.id ? (
+                                  <Check size={12} className="text-[#059669]" />
+                                ) : (
+                                  <Copy size={12} />
+                                )}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleAiFeedback(msg.id, 1)}
-                                title="Helpful answer"
-                                className={`p-0.5 rounded transition hover:text-[#c5ff55] ${
-                                  msg.feedbackGiven === 1 ? "text-[#c5ff55]" : ""
+                                title="Helpful"
+                                className={`p-0.5 rounded transition hover:text-[#059669] ${
+                                  msg.feedbackGiven === 1 ? "text-[#059669]" : ""
                                 }`}
                               >
                                 <ThumbsUp size={12} />
@@ -486,8 +464,8 @@ export default function KnightChatWidget() {
                                 type="button"
                                 onClick={() => handleAiFeedback(msg.id, -1)}
                                 title="Needs improvement"
-                                className={`p-0.5 rounded transition hover:text-rose-400 ${
-                                  msg.feedbackGiven === -1 ? "text-rose-400" : ""
+                                className={`p-0.5 rounded transition hover:text-[#E5322D] ${
+                                  msg.feedbackGiven === -1 ? "text-[#E5322D]" : ""
                                 }`}
                               >
                                 <ThumbsDown size={12} />
@@ -501,29 +479,25 @@ export default function KnightChatWidget() {
                 ))}
 
                 {isAiTyping && (
-                  <div className="flex items-center gap-2 text-xs text-[#8f9d8a] pl-2">
-                    <Bot size={14} className="text-[#c5ff55] animate-bounce" />
-                    <span className="font-mono text-[11px]">Knight AI is formulating answer...</span>
-                    <span className="flex gap-1">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#c5ff55] animate-ping"></span>
-                    </span>
+                  <div className="flex items-center gap-2 text-xs text-[#5A6478] pl-2">
+                    <Bot size={14} className="text-[#E5322D] animate-bounce" />
+                    <span className="font-mono text-[11px]">Knight AI is typing...</span>
                   </div>
                 )}
 
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Quick Prompts Chips */}
-              <div className="border-t border-white/5 bg-[#121610]/40 px-3 py-2 overflow-x-auto flex gap-1.5 no-scrollbar">
+              {/* Quick Prompts */}
+              <div className="border-t border-[#E5E7EB] bg-white px-3 py-2 overflow-x-auto flex gap-1.5 no-scrollbar">
                 {QUICK_PROMPTS.map((p, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleSendAiMessage(p.query)}
-                    className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-semibold text-[#aab1a1] hover:border-[#c5ff55]/40 hover:bg-[#c5ff55]/10 hover:text-white transition"
+                    className="flex shrink-0 items-center rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#5A6478] hover:border-[#E5322D] hover:bg-[#FEF2F2] hover:text-[#E5322D] transition"
                   >
-                    <span>{p.icon}</span>
-                    <span>{p.label}</span>
+                    {p.label}
                   </button>
                 ))}
               </div>
@@ -534,19 +508,19 @@ export default function KnightChatWidget() {
                   e.preventDefault();
                   handleSendAiMessage();
                 }}
-                className="border-t border-white/10 bg-[#121610] p-3 flex items-center gap-2"
+                className="border-t border-[#E5E7EB] bg-white p-3 flex items-center gap-2"
               >
                 <input
                   type="text"
-                  placeholder="Ask Knight AI any coding, contest, or prep question..."
+                  placeholder="Ask Knight AI any coding or contest question..."
                   value={aiInput}
                   onChange={(e) => setAiInput(e.target.value)}
-                  className="flex-1 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none transition"
+                  className="flex-1 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#0A0E1A] placeholder-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                 />
                 <button
                   type="submit"
                   disabled={!aiInput.trim() || isAiTyping}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#c5ff55] text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-40 transition shadow-md shadow-[#c5ff55]/20"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E5322D] text-white hover:bg-[#D32F2F] disabled:opacity-40 transition"
                 >
                   <Send size={15} />
                 </button>
@@ -554,70 +528,67 @@ export default function KnightChatWidget() {
             </div>
           )}
 
-          {/* ============================================================== */}
-          {/* TAB 2: LIVE HUMAN SUPPORT CHAT                                 */}
-          {/* ============================================================== */}
+          {/* TAB 2: LIVE SUPPORT */}
           {activeTab === "live" && (
-            <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="flex flex-1 flex-col overflow-hidden bg-[#F8FAFC]">
               {!isAuthenticated ? (
                 <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-                  <Shield size={36} className="text-[#c5ff55] mb-3" />
-                  <h4 className="text-sm font-black text-white">Login Required for Live Support</h4>
-                  <p className="text-xs text-[#8f9d8a] max-w-xs mt-1 mb-4 leading-relaxed">
-                    Live Human Support connects you directly with Knightzone moderators and mentors. Please login to initiate a session.
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D] mb-3">
+                    <Shield size={24} />
+                  </div>
+                  <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                    Login Required for Live Support
+                  </h4>
+                  <p className="text-xs text-[#5A6478] max-w-xs mt-1 mb-4 leading-relaxed">
+                    Live Support connects you directly with Knightzone moderators. Please sign in to start a session.
                   </p>
                   <Link
                     to="/login"
                     onClick={() => setIsOpen(false)}
-                    className="rounded-xl bg-[#c5ff55] px-4 py-2 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] transition"
+                    className="rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
                   >
-                    Login to Account
+                    Sign In
                   </Link>
                 </div>
               ) : activeConversation ? (
-                // Active Live Conversation View
                 <div className="flex flex-1 flex-col overflow-hidden">
-                  {/* Ticket Subheader */}
-                  <div className="flex items-center justify-between border-b border-white/10 bg-[#161a14] px-4 py-2 text-[11px]">
+                  <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-white px-4 py-2 text-[11px]">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-[#c5ff55]">
+                      <span className="font-mono font-bold text-[#E5322D]">
                         #{activeConversation.id}
                       </span>
-                      <span className="rounded bg-white/10 px-2 py-0.5 font-bold uppercase text-[9px] text-[#aab1a1]">
+                      <span className="rounded bg-[#F4F5F8] px-2 py-0.5 font-semibold uppercase text-[9px] text-[#5A6478]">
                         {activeConversation.category}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
                           activeConversation.status === "WAITING"
-                            ? "bg-amber-400/20 text-amber-400"
+                            ? "bg-amber-50 text-[#D97706] border border-amber-200"
                             : activeConversation.status === "ASSIGNED"
-                            ? "bg-emerald-400/20 text-emerald-400"
-                            : "bg-white/10 text-[#8f9d8a]"
+                            ? "bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]"
+                            : "bg-[#F4F5F8] text-[#5A6478]"
                         }`}
                       >
                         {activeConversation.status}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {activeConversation.status !== "CLOSED" && (
-                        <button
-                          type="button"
-                          onClick={handleCloseConversation}
-                          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-400 hover:bg-rose-500/20 transition"
-                        >
-                          Resolve & Close
-                        </button>
-                      )}
-                    </div>
+                    {activeConversation.status !== "CLOSED" && (
+                      <button
+                        type="button"
+                        onClick={handleCloseConversation}
+                        className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2 py-1 text-[10px] font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
+                      >
+                        Resolve &amp; Close
+                      </button>
+                    )}
                   </div>
 
-                  {/* Messages Area */}
-                  <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin scrollbar-thumb-white/10">
+                  <div className="flex-1 overflow-y-auto p-4 space-y-3">
                     {liveMessages.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-[#8f9d8a]">
-                        <Clock size={24} className="mx-auto mb-2 text-[#c5ff55] animate-pulse" />
-                        Ticket queued! A staff moderator will review and reply shortly.
+                      <div className="py-8 text-center text-xs text-[#5A6478]">
+                        <Clock size={24} className="mx-auto mb-2 text-[#E5322D]" />
+                        Ticket queued! A staff moderator will reply shortly.
                       </div>
                     ) : (
                       liveMessages.map((m) => {
@@ -627,14 +598,14 @@ export default function KnightChatWidget() {
                             key={m.id}
                             className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}
                           >
-                            <span className="text-[10px] text-[#788874] mb-1 px-1">
+                            <span className="text-[10px] text-[#5A6478] mb-1 px-1">
                               {isMe ? "You" : m.senderName || "Support Agent"}
                             </span>
                             <div
-                              className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${
+                              className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                                 isMe
-                                  ? "bg-[#c5ff55] text-[#0c0f0a] font-semibold rounded-br-none"
-                                  : "bg-[#161a14] text-white border border-white/10 rounded-bl-none"
+                                  ? "bg-[#E5322D] text-white font-medium rounded-br-none"
+                                  : "bg-white text-[#0A0E1A] border border-[#E5E7EB] rounded-bl-none shadow-2xs"
                               }`}
                             >
                               {m.messageText}
@@ -646,14 +617,13 @@ export default function KnightChatWidget() {
                     <div ref={messagesEndRef} />
                   </div>
 
-                  {/* Input or Closed Notice */}
                   {activeConversation.status === "CLOSED" ? (
-                    <div className="border-t border-white/10 bg-[#121610] p-3 text-center">
-                      <p className="text-xs text-[#8f9d8a] mb-2">This conversation has been closed.</p>
+                    <div className="border-t border-[#E5E7EB] bg-white p-3 text-center">
+                      <p className="text-xs text-[#5A6478] mb-2">This conversation is closed.</p>
                       <button
                         type="button"
                         onClick={() => setShowNewTicketModal(true)}
-                        className="rounded-xl bg-[#c5ff55] px-4 py-1.5 text-xs font-black text-[#0c0f0a]"
+                        className="rounded-xl bg-[#E5322D] px-4 py-1.5 text-xs font-semibold text-white"
                       >
                         Start New Live Chat
                       </button>
@@ -661,19 +631,19 @@ export default function KnightChatWidget() {
                   ) : (
                     <form
                       onSubmit={handleSendLiveMessage}
-                      className="border-t border-white/10 bg-[#121610] p-3 flex items-center gap-2"
+                      className="border-t border-[#E5E7EB] bg-white p-3 flex items-center gap-2"
                     >
                       <input
                         type="text"
                         placeholder="Type message to human support..."
                         value={liveInput}
                         onChange={(e) => setLiveInput(e.target.value)}
-                        className="flex-1 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none transition"
+                        className="flex-1 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#0A0E1A] placeholder-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                       />
                       <button
                         type="submit"
                         disabled={!liveInput.trim() || isSendingLive}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#c5ff55] text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-40 transition"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E5322D] text-white hover:bg-[#D32F2F] disabled:opacity-40 transition"
                       >
                         <Send size={15} />
                       </button>
@@ -681,30 +651,30 @@ export default function KnightChatWidget() {
                   )}
                 </div>
               ) : (
-                // No Active Conversation: Start Screen
                 <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#c5ff55]/15 border border-[#c5ff55]/30 text-[#c5ff55] mb-4">
-                    <LifeBuoy size={28} />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D] mb-3">
+                    <LifeBuoy size={24} />
                   </div>
-                  <h4 className="text-base font-black text-white">Live Support Desk</h4>
-                  <p className="text-xs text-[#8f9d8a] max-w-xs mt-1 mb-6 leading-relaxed">
-                    Have an issue during a contest, question evaluation bug, or rating discrepancy? Our mentors and moderators are here to help.
+                  <h4 className="font-heading text-base font-bold text-[#0A0E1A]">
+                    Live Support Desk
+                  </h4>
+                  <p className="text-xs text-[#5A6478] max-w-xs mt-1 mb-5 leading-relaxed">
+                    Have a contest question, evaluation issue, or rating inquiry? Our team is here to help.
                   </p>
                   <button
                     type="button"
                     onClick={() => setShowNewTicketModal(true)}
-                    className="flex items-center gap-2 rounded-xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#0c0f0a] shadow-lg shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+                    className="flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#D32F2F] transition"
                   >
                     <MessageSquare size={14} /> Start Live Support Chat
                   </button>
 
-                  {/* Past tickets list if any */}
                   {myConversations.length > 0 && (
-                    <div className="mt-6 w-full text-left">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#788874] block mb-2">
+                    <div className="mt-5 w-full text-left">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478] block mb-2">
                         Past Conversations ({myConversations.length})
                       </span>
-                      <div className="max-h-36 overflow-y-auto space-y-2">
+                      <div className="max-h-32 overflow-y-auto space-y-2">
                         {myConversations.map((c) => (
                           <div
                             key={c.id}
@@ -712,15 +682,15 @@ export default function KnightChatWidget() {
                               setActiveConversation(c);
                               loadLiveMessages(c.id);
                             }}
-                            className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-2.5 hover:border-[#c5ff55]/40 cursor-pointer transition text-xs"
+                            className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-white p-2.5 hover:border-[#E5322D] cursor-pointer transition text-xs"
                           >
                             <div>
-                              <div className="font-bold text-white">Ticket #{c.id}</div>
-                              <div className="text-[10px] text-[#8f9d8a] truncate max-w-[200px]">
+                              <div className="font-bold text-[#0A0E1A]">Ticket #{c.id}</div>
+                              <div className="text-[10px] text-[#5A6478] truncate max-w-[200px]">
                                 {c.summary || c.category}
                               </div>
                             </div>
-                            <span className="rounded bg-white/10 px-2 py-0.5 text-[9px] uppercase font-bold text-[#aab1a1]">
+                            <span className="rounded bg-[#F4F5F8] px-2 py-0.5 text-[9px] uppercase font-bold text-[#5A6478]">
                               {c.status}
                             </span>
                           </div>
@@ -733,18 +703,18 @@ export default function KnightChatWidget() {
             </div>
           )}
 
-          {/* New Ticket Modal Form */}
+          {/* New Ticket Modal */}
           {showNewTicketModal && (
-            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-              <div className="w-full rounded-3xl border border-white/20 bg-[#161a14] p-5 shadow-2xl space-y-4">
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 p-4 backdrop-blur-xs">
+              <div className="w-full rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-white">
+                  <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-[#0A0E1A]">
                     Start Support Session
                   </h4>
                   <button
                     type="button"
                     onClick={() => setShowNewTicketModal(false)}
-                    className="text-[#8f9d8a] hover:text-white"
+                    className="text-[#5A6478] hover:text-[#0A0E1A]"
                   >
                     <X size={16} />
                   </button>
@@ -752,7 +722,7 @@ export default function KnightChatWidget() {
 
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                    <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                       Issue Category
                     </label>
                     <select
@@ -760,17 +730,17 @@ export default function KnightChatWidget() {
                       onChange={(e) =>
                         setNewTicketForm({ ...newTicketForm, category: e.target.value })
                       }
-                      className="w-full rounded-xl border border-white/15 bg-black/50 p-2.5 text-xs text-white focus:outline-none focus:border-[#c5ff55]"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
                     >
-                      <option value="GENERAL_QUERY" className="bg-[#161a14]">General Query / Question</option>
-                      <option value="CONTEST_ISSUE" className="bg-[#161a14]">Live Contest / Code Judge Issue</option>
-                      <option value="BUG_REPORT" className="bg-[#161a14]">Bug Report / Glitch</option>
-                      <option value="ACCOUNT_BILLING" className="bg-[#161a14]">Account / Rating Discrepancy</option>
+                      <option value="GENERAL_QUERY">General Query / Question</option>
+                      <option value="CONTEST_ISSUE">Live Contest / Code Judge Issue</option>
+                      <option value="BUG_REPORT">Bug Report / Glitch</option>
+                      <option value="ACCOUNT_BILLING">Account / Rating Discrepancy</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                    <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                       Priority Level
                     </label>
                     <div className="grid grid-cols-3 gap-2">
@@ -779,10 +749,10 @@ export default function KnightChatWidget() {
                           key={p}
                           type="button"
                           onClick={() => setNewTicketForm({ ...newTicketForm, priority: p })}
-                          className={`rounded-xl border py-1.5 text-[10px] font-black uppercase transition ${
+                          className={`rounded-xl border py-1.5 text-[10px] font-bold uppercase transition ${
                             newTicketForm.priority === p
-                              ? "border-[#c5ff55] bg-[#c5ff55]/20 text-[#c5ff55]"
-                              : "border-white/10 bg-white/5 text-[#8f9d8a]"
+                              ? "border-[#E5322D] bg-[#FEF2F2] text-[#E5322D]"
+                              : "border-[#E5E7EB] bg-[#F8FAFC] text-[#5A6478]"
                           }`}
                         >
                           {p}
@@ -792,7 +762,7 @@ export default function KnightChatWidget() {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#8f9d8a] mb-1">
+                    <label className="block text-[10px] font-bold uppercase text-[#5A6478] mb-1">
                       Brief Description *
                     </label>
                     <textarea
@@ -803,7 +773,7 @@ export default function KnightChatWidget() {
                       onChange={(e) =>
                         setNewTicketForm({ ...newTicketForm, summary: e.target.value })
                       }
-                      className="w-full rounded-xl border border-white/15 bg-black/50 p-2.5 text-xs text-white placeholder-[#5a6b56] focus:outline-none focus:border-[#c5ff55]"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#0A0E1A] placeholder-[#94A3B8] focus:outline-none focus:border-[#E5322D]"
                     />
                   </div>
                 </div>
@@ -812,7 +782,7 @@ export default function KnightChatWidget() {
                   <button
                     type="button"
                     onClick={() => setShowNewTicketModal(false)}
-                    className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2 text-xs font-bold text-[#8f9d8a] hover:text-white"
+                    className="flex-1 rounded-xl border border-[#E5E7EB] bg-white py-2 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A]"
                   >
                     Cancel
                   </button>
@@ -820,7 +790,7 @@ export default function KnightChatWidget() {
                     type="button"
                     onClick={handleCreateSupportTicket}
                     disabled={!newTicketForm.summary.trim() || isSendingLive}
-                    className="flex-1 rounded-xl bg-[#c5ff55] py-2 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83] disabled:opacity-50"
+                    className="flex-1 rounded-xl bg-[#E5322D] py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] disabled:opacity-50"
                   >
                     Start Chat
                   </button>
@@ -831,21 +801,23 @@ export default function KnightChatWidget() {
 
           {/* Feedback Modal */}
           {showFeedbackModal && (
-            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-              <div className="w-full rounded-3xl border border-white/20 bg-[#161a14] p-5 shadow-2xl text-center space-y-4">
-                <Check size={28} className="mx-auto text-[#c5ff55]" />
-                <h4 className="text-sm font-black text-white">Chat Resolved! How was the support?</h4>
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 p-4 backdrop-blur-xs">
+              <div className="w-full rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl text-center space-y-4">
+                <Check size={28} className="mx-auto text-[#059669]" />
+                <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                  Chat Resolved! How was the support?
+                </h4>
                 <div className="flex justify-center gap-2">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
                       type="button"
                       onClick={() => setFeedbackRating(star)}
-                      className="p-1 text-amber-400 hover:scale-125 transition"
+                      className="p-1 text-[#F59E0B] hover:scale-110 transition"
                     >
                       <Star
                         size={20}
-                        className={star <= feedbackRating ? "fill-amber-400" : "text-[#5a6b56]"}
+                        className={star <= feedbackRating ? "fill-[#F59E0B]" : "text-[#CBD5E1]"}
                       />
                     </button>
                   ))}
@@ -855,14 +827,14 @@ export default function KnightChatWidget() {
                   placeholder="Optional review feedback..."
                   value={feedbackText}
                   onChange={(e) => setFeedbackText(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-black/50 p-2 text-xs text-white placeholder-[#5a6b56] focus:outline-none focus:border-[#c5ff55]"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-white p-2 text-xs text-[#0A0E1A] placeholder-[#94A3B8] focus:outline-none focus:border-[#E5322D]"
                 />
                 <button
                   type="button"
                   onClick={handleSubmitFeedback}
-                  className="w-full rounded-xl bg-[#c5ff55] py-2 text-xs font-black uppercase text-[#0c0f0a] hover:bg-[#d5ff83]"
+                  className="w-full rounded-xl bg-[#E5322D] py-2 text-xs font-semibold text-white hover:bg-[#D32F2F]"
                 >
-                  Submit & Finish
+                  Submit &amp; Finish
                 </button>
               </div>
             </div>

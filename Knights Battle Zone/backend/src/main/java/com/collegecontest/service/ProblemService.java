@@ -1,5 +1,6 @@
 package com.collegecontest.service;
 
+import com.collegecontest.config.SecurityUtils;
 import com.collegecontest.exception.ResourceNotFoundException;
 import com.collegecontest.model.Problem;
 import com.collegecontest.dto.ProblemDTO;
@@ -39,7 +40,7 @@ public class ProblemService {
         dto.setOutputFormat(p.getOutputFormat());
         dto.setSampleInput(p.getSampleInput());
         dto.setSampleOutput(p.getSampleOutput());
-        dto.setTestCases(p.getTestCases());
+        dto.setTestCases(SecurityUtils.isCurrentUserAdmin() ? p.getTestCases() : null);
         dto.setPoints(p.getPoints());
         dto.setTimeLimitSeconds(p.getTimeLimitSeconds());
         return dto;

@@ -67,10 +67,11 @@ public class SubmissionController {
     }
 
     @GetMapping("/problem/{problemId}")
-    @Operation(summary = "Get submissions for a problem", responses = {
+    @Operation(summary = "Get submissions for a problem (admins see all; users see only their own)", responses = {
             @ApiResponse(responseCode = "200", description = "List returned") })
     public List<SubmissionDTO> getSubmissionsByProblem(@PathVariable Long problemId) {
-        return submissionService.getSubmissionsByProblem(problemId);
+        String email = getAuthenticatedEmail();
+        return submissionService.getSubmissionsByProblem(problemId, email);
     }
 
     private String getAuthenticatedEmail() {

@@ -93,4 +93,11 @@ class SecurityConfigAuthRulesTest {
         mockMvc.perform(get("/tracker/platforms"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void chatEndpointRequiresAuthentication() throws Exception {
+        when(corsOriginProperties.asList()).thenReturn(List.of("http://localhost:3000"));
+        mockMvc.perform(get("/chat/history").param("sessionId", "s1"))
+                .andExpect(status().isUnauthorized());
+    }
 }

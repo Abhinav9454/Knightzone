@@ -10,6 +10,7 @@ import com.collegecontest.dto.RefreshTokenRequest;
 import com.collegecontest.dto.RegistrationRequest;
 import com.collegecontest.dto.ResetPasswordRequest;
 import com.collegecontest.dto.UserDTO;
+import com.collegecontest.service.AuditLogService;
 import com.collegecontest.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -30,25 +31,41 @@ public class AuthController {
     @Autowired
     private AuthService authService;
 
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
+
     @PostMapping("/register")
     @Operation(summary = "Register a new user", responses = {
             @ApiResponse(responseCode = "200", description = "User registered") })
     public AuthResponse register(@RequestBody @jakarta.validation.Valid RegistrationRequest request) {
-        return authService.register(request);
+        AuthResponse resp = authService.register(request);
+        if (auditLogService != null) {
+            auditLogService.record(request.getEmail(), "USER_REGISTER", "/auth/register", "SUCCESS", "New account registered");
+        }
+        return resp;
     }
 
     @PostMapping("/login")
     @Operation(summary = "Login with email and password", responses = {
             @ApiResponse(responseCode = "200", description = "Login successful") })
     public AuthResponse login(@RequestBody @jakarta.validation.Valid AuthRequest request) {
-        return authService.login(request);
+        AuthResponse resp = authService.login(request);
+        if (auditLogService != null) {
+            auditLogService.record(request.getEmail(), "USER_LOGIN", "/auth/login", "SUCCESS", "Authenticated via credentials");
+        }
+        return resp;
     }
 
     @PostMapping("/google")
     @Operation(summary = "Login or register using Google", responses = {
             @ApiResponse(responseCode = "200", description = "Google auth successful") })
     public AuthResponse google(@RequestBody @jakarta.validation.Valid GoogleAuthRequest request) {
-        return authService.loginWithGoogle(request.getIdToken());
+        AuthResponse resp = authService.loginWithGoogle(request.getIdToken());
+        if (auditLogService != null) {
+            String email = resp != null && resp.getUser() != null ? resp.getUser().getEmail() : "google-user";
+            auditLogService.record(email, "USER_GOOGLE_LOGIN", "/auth/google", "SUCCESS", "Authenticated via Google OAuth");
+        }
+        return resp;
     }
 
     @PostMapping("/refresh")

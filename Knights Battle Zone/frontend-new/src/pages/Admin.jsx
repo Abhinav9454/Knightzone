@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ShieldAlert,
@@ -26,7 +26,6 @@ import {
   liveChatApi,
 } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 import { KnightCrest } from "../components/svg";
 
 // Import Dedicated Full-Page Workspaces
@@ -43,7 +42,6 @@ import SystemConfigWorkspace from "./admin/SystemConfigWorkspace";
 
 export default function Admin() {
   const { user, isAdmin, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
   const navigate = useNavigate();
   const { tab } = useParams();
 
@@ -75,7 +73,8 @@ export default function Admin() {
   // Sync tab on URL param change
   useEffect(() => {
     if (tab) {
-      setActiveTab(resolveTabId(tab));
+      const next = resolveTabId(tab);
+      Promise.resolve().then(() => setActiveTab(next));
     }
   }, [tab]);
 
@@ -95,13 +94,8 @@ export default function Admin() {
   const [problemStudioTrigger, setProblemStudioTrigger] = useState(0);
   const [quizStudioTrigger, setQuizStudioTrigger] = useState(0);
 
-  // Security Gatekeeper Check
-  const designatedEmail = "admin@knightzone.dev";
-  const userEmail = (user?.email || "").toLowerCase();
-  const isDesignatedAdmin =
-    userEmail === designatedEmail.toLowerCase() ||
-    (user?.role && user.role.toUpperCase() === "ADMIN") ||
-    isAdmin;
+  // Security Gatekeeper Check (enforced via verified JWT role in AuthContext)
+  const isDesignatedAdmin = Boolean(isAdmin || (user?.role && user.role.toUpperCase() === "ADMIN"));
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);
@@ -112,13 +106,7 @@ export default function Admin() {
     navigate(`/admin/${slug}`, { replace: true });
   };
 
-  useEffect(() => {
-    if (isAuthenticated && isDesignatedAdmin) {
-      loadAllAdminData();
-    }
-  }, [isAuthenticated, isDesignatedAdmin]);
-
-  const loadAllAdminData = async () => {
+  const loadAllAdminData = useCallback(async () => {
     try {
       setLoading(true);
       setActionError("");
@@ -191,7 +179,16 @@ export default function Admin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && isDesignatedAdmin) {
+      const t = setTimeout(() => {
+        loadAllAdminData();
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [isAuthenticated, isDesignatedAdmin, loadAllAdminData]);
 
   const showNotification = (msg, isError = false) => {
     if (isError) {
@@ -208,29 +205,31 @@ export default function Admin() {
   // --------------------------------------------------------------------------
   if (!isAuthenticated || !isDesignatedAdmin) {
     return (
-      <div className="flex min-h-[80vh] flex-col items-center justify-center p-6 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-400 mb-4 shadow-xl">
-          <Lock className="h-8 w-8" />
-        </div>
-        <h2 className="text-2xl font-black text-white tracking-tight">Access Denied: Admin Portal Restricted</h2>
-        <p className="text-xs text-[#aab1a1] max-w-md mt-2 mb-6 leading-relaxed">
-          The Admin Portal is strictly restricted. Only the designated administrator account (
-          <strong className="text-[#c5ff55]">{designatedEmail}</strong>) is authorized to access the Knightzone
-          management console.
-        </p>
-        <div className="flex gap-3">
-          <Link
-            to="/login"
-            className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
-          >
-            Switch Account
-          </Link>
-          <Link
-            to="/dashboard"
-            className="rounded-xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
-          >
-            Return to Dashboard
-          </Link>
+      <div className="min-h-screen bg-[#F4F5F8] flex flex-col items-center justify-center p-6 text-center">
+        <div className="max-w-md w-full rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D] mb-4">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h2 className="font-heading text-2xl font-extrabold text-[#0A0E1A] tracking-tight">Access Denied: Admin Portal Restricted</h2>
+          <p className="text-xs text-[#5A6478] mt-2 mb-6 leading-relaxed">
+            The Admin Portal is strictly restricted. Only the designated administrator account (
+            <strong className="text-[#0A0E1A] font-mono">{designatedEmail}</strong>) is authorized to access the Knightzone
+            management console.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link
+              to="/login"
+              className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition"
+            >
+              Switch Account
+            </Link>
+            <Link
+              to="/dashboard"
+              className="rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] transition shadow-xs"
+            >
+              Return to Dashboard
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -251,30 +250,26 @@ export default function Admin() {
   ];
 
   return (
-    <div className={`min-h-screen ${isNight ? "bg-[#0c0f0a] text-[#f1f2ec]" : "bg-[#f6f8f4] text-slate-900"} pb-16`}>
+    <div className="min-h-screen bg-[#F4F5F8] text-[#0A0E1A] pb-16">
       {/* ==================================================================== */}
       {/* TOP EXECUTIVE BANNER & GLOBAL CONTROLS                                */}
       {/* ==================================================================== */}
-      <div className={`relative overflow-hidden border-b ${isNight ? "border-white/10 bg-[#121610]" : "border-slate-200 bg-white"} py-8 px-6 sm:px-10`}>
-        <div className="absolute -right-8 -top-8 opacity-10 pointer-events-none">
+      <div className="relative overflow-hidden border-b border-gray-200 bg-white pt-8 px-4 sm:px-8">
+        <div className="absolute -right-8 -top-8 opacity-[0.04] pointer-events-none text-[#0A0E1A]">
           <KnightCrest className="w-80 h-80" glow={false} />
         </div>
 
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-black uppercase tracking-wider mb-2 ${
-                isNight
-                  ? "border-purple-500/30 bg-purple-950/40 text-purple-300"
-                  : "border-purple-200 bg-purple-50 text-purple-700"
-              }`}>
-                <ShieldCheck size={14} />
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#B91C1C] mb-2">
+                <ShieldCheck size={14} className="text-[#E5322D]" />
                 KNIGHTZONE ENTERPRISE ADMIN PORTAL
               </div>
-              <h1 className={`text-3xl font-black ${isNight ? "text-white" : "text-slate-900"} tracking-tight`}>
+              <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#0A0E1A] tracking-tight">
                 Platform Control Center
               </h1>
-              <p className={`text-xs ${isNight ? "text-[#aab1a1]" : "text-slate-600"} mt-1`}>
+              <p className="text-xs text-[#5A6478] mt-1">
                 Unified administration console for live tournaments, problem repository, assessment quizzes, careers, and live support.
               </p>
             </div>
@@ -284,13 +279,9 @@ export default function Admin() {
                 type="button"
                 onClick={loadAllAdminData}
                 disabled={loading}
-                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition shadow-sm ${
-                  isNight
-                    ? "border-white/15 bg-white/5 text-white hover:bg-white/10"
-                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                }`}
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-bold text-[#0A0E1A] hover:bg-gray-50 transition shadow-2xs"
               >
-                <RefreshCw size={14} className={loading ? "animate-spin text-[#c5ff55]" : isNight ? "text-[#c5ff55]" : "text-emerald-600"} />
+                <RefreshCw size={14} className={loading ? "animate-spin text-[#E5322D]" : "text-[#059669]"} />
                 Sync Telemetry
               </button>
             </div>
@@ -298,28 +289,20 @@ export default function Admin() {
 
           {/* Feedback alerts */}
           {actionSuccess && (
-            <div className={`mt-4 flex items-center gap-2 rounded-2xl border p-3 text-xs font-bold animate-in fade-in ${
-              isNight
-                ? "border-emerald-500/30 bg-emerald-950/30 text-emerald-400"
-                : "border-emerald-200 bg-emerald-50 text-emerald-800"
-            }`}>
-              <CheckCircle2 size={16} />
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs font-bold text-[#065F46]">
+              <CheckCircle2 size={16} className="text-[#059669]" />
               {actionSuccess}
             </div>
           )}
           {actionError && (
-            <div className={`mt-4 flex items-center gap-2 rounded-2xl border p-3 text-xs font-bold animate-in fade-in ${
-              isNight
-                ? "border-rose-500/30 bg-rose-950/30 text-rose-400"
-                : "border-rose-200 bg-rose-50 text-rose-800"
-            }`}>
-              <AlertTriangle size={16} />
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-bold text-[#B91C1C]">
+              <AlertTriangle size={16} className="text-[#E5322D]" />
               {actionError}
             </div>
           )}
 
           {/* MASTER WORKSPACE TABS */}
-          <div className={`mt-8 flex flex-wrap items-center gap-1.5 border-b ${isNight ? "border-white/10" : "border-slate-200"} no-scrollbar overflow-x-auto`}>
+          <div className="mt-7 flex items-center gap-1.5 border-t border-gray-100 pt-2 no-scrollbar overflow-x-auto">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -328,28 +311,20 @@ export default function Admin() {
                   key={tab.id}
                   type="button"
                   onClick={() => handleTabChange(tab.id)}
-                  className={`flex items-center gap-2 pb-3.5 px-4 text-xs font-bold transition border-b-2 whitespace-nowrap ${
+                  className={`flex items-center gap-2 pb-3 pt-2 px-3.5 text-xs font-bold transition border-b-2 whitespace-nowrap ${
                     isActive
-                      ? isNight
-                        ? "border-[#c5ff55] text-[#c5ff55] font-black"
-                        : "border-emerald-600 text-emerald-700 font-black"
-                      : isNight
-                      ? "border-transparent text-[#788874] hover:text-white"
-                      : "border-transparent text-slate-500 hover:text-slate-900"
+                      ? "border-[#E5322D] text-[#E5322D]"
+                      : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
                   }`}
                 >
                   <Icon size={15} />
                   <span>{tab.label}</span>
                   {tab.count !== null && (
                     <span
-                      className={`rounded-full px-2 py-0.2 text-[10px] font-mono ${
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-mono ${
                         isActive
-                          ? isNight
-                            ? "bg-[#c5ff55]/20 text-[#c5ff55]"
-                            : "bg-emerald-100 text-emerald-800 font-bold"
-                          : isNight
-                          ? "bg-white/5 text-[#aab1a1]"
-                          : "bg-slate-100 text-slate-600"
+                          ? "bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] font-bold"
+                          : "bg-gray-100 text-[#5A6478]"
                       }`}
                     >
                       {tab.count}

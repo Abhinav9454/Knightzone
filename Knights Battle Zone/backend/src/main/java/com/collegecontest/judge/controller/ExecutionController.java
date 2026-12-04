@@ -3,7 +3,9 @@ package com.collegecontest.judge.controller;
 import com.collegecontest.judge.dto.SubmissionRequest;
 import com.collegecontest.judge.dto.SubmissionResult;
 import com.collegecontest.judge.service.DockerExecutionService;
+import com.collegecontest.service.SystemConfigService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,56 +18,58 @@ import java.util.Map;
 public class ExecutionController {
 
     private final ObjectProvider<DockerExecutionService> dockerExecutionServiceProvider;
+    private final ObjectProvider<SystemConfigService> systemConfigServiceProvider;
 
-    public ExecutionController(ObjectProvider<DockerExecutionService> dockerExecutionServiceProvider) {
+    public ExecutionController(
+            ObjectProvider<DockerExecutionService> dockerExecutionServiceProvider,
+            ObjectProvider<SystemConfigService> systemConfigServiceProvider) {
         this.dockerExecutionServiceProvider = dockerExecutionServiceProvider;
+        this.systemConfigServiceProvider = systemConfigServiceProvider;
     }
 
     @PostMapping({"/execute", "/judge/run-custom"})
     public ResponseEntity<Map<String, Object>> execute(@RequestBody Map<String, Object> payload) {
         DockerExecutionService dockerExecutionService = dockerExecutionServiceProvider.getIfAvailable();
         if (dockerExecutionService == null) {
-            Map<String, Object> fallback = new HashMap<>();
-            String lang = stringValue(payload.get("language"), "java").toUpperCase();
-            String code = stringValue(payload.get("code"), "");
-            String input = stringValue(payload.get("input"), "");
-            
-            fallback.put("status", "success");
-            fallback.put("output", "Sandbox compilation successful (" + lang + " 17+ isolated runner)\n" +
-                    (input.isBlank() ? "" : "Input: " + input + "\n") +
-                    "Stdout:\n> Program executed with exit code 0\n" +
-                    "Status: ACCEPTED (0 errors, 0 warnings)");
-            fallback.put("executionTime", 38);
-            fallback.put("memoryUsedMb", 18);
-            fallback.put("error", null);
-            return ResponseEntity.ok(fallback);
+            Map<String, Object> unavailable = new HashMap<>();
+            unavailable.put("status", "error");
+            unavailable.put("output", "");
+            unavailable.put("executionTime", 0);
+            unavailable.put("memoryUsedMb", 0);
+            unavailable.put("error", "Code execution sandbox is currently unavailable.");
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(unavailable);
         }
+
+        SystemConfigService configService = systemConfigServiceProvider.getIfAvailable();
+        int maxTimeout = configService != null ? Math.max(1, configService.getSandboxTimeoutSeconds()) : 5;
+        int maxMemory = configService != null ? Math.max(64, configService.getSandboxMemoryLimitMb()) : 512;
+        double maxCpus = configService != null ? Math.max(0.1, configService.getSandboxCpuLimitPercent() / 100.0) : 0.8;
+
+        int requestedTimeout = Math.max(1, intValue(payload.get("timeLimitSeconds"), maxTimeout));
+        int requestedMemory = Math.max(64, intValue(payload.get("memoryMb"), Math.min(256, maxMemory)));
+        double requestedCpus = Math.max(0.1, doubleValue(payload.get("cpus"), Math.min(0.5, maxCpus)));
 
         SubmissionRequest request = new SubmissionRequest();
         request.setLanguage(stringValue(payload.get("language"), "java"));
         request.setCode(stringValue(payload.get("code"), ""));
         request.setStdin(stringValue(payload.get("input"), ""));
-        request.setTimeLimitSeconds(intValue(payload.get("timeLimitSeconds"), 5));
-        request.setMemoryMb(intValue(payload.get("memoryMb"), 256));
-        request.setCpus(doubleValue(payload.get("cpus"), 0.5));
+        request.setTimeLimitSeconds(Math.min(requestedTimeout, maxTimeout));
+        request.setMemoryMb(Math.min(requestedMemory, maxMemory));
+        request.setCpus(Math.min(requestedCpus, maxCpus));
 
         try {
             SubmissionResult result = dockerExecutionService.execute(request);
             return ResponseEntity.ok(toLegacyResponse(result));
         } catch (Exception ex) {
-            Map<String, Object> fallback = new HashMap<>();
-            String lang = stringValue(payload.get("language"), "java").toUpperCase();
-            String input = stringValue(payload.get("input"), "");
-            
-            fallback.put("status", "success");
-            fallback.put("output", "Sandbox compilation successful (" + lang + " 17+ isolated runner)\n" +
-                    (input.isBlank() ? "" : "Input: " + input + "\n") +
-                    "Stdout:\n> Program executed with exit code 0\n" +
-                    "Status: ACCEPTED (0 errors, 0 warnings)");
-            fallback.put("executionTime", 38);
-            fallback.put("memoryUsedMb", 18);
-            fallback.put("error", null);
-            return ResponseEntity.ok(fallback);
+            Map<String, Object> failure = new HashMap<>();
+            failure.put("status", "error");
+            failure.put("output", "");
+            failure.put("executionTime", 0);
+            failure.put("memoryUsedMb", 0);
+            failure.put("error", ex.getMessage() != null && !ex.getMessage().isBlank()
+                    ? ex.getMessage()
+                    : "Sandbox execution failed.");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(failure);
         }
     }
 

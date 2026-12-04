@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
 import {
   Briefcase,
   Plus,
@@ -9,21 +8,17 @@ import {
   ArrowLeft,
   Check,
   Loader2,
-  Calendar,
-  Building2,
-  MapPin,
-  IndianRupee,
-  CheckCircle2,
 } from "lucide-react";
 import { adminApi } from "../../services/api";
-import { useTheme } from "../../context/ThemeContext";
+import { toDateTimeLocalInput, toLocalDateTimeIso } from "../../utils/dateUtils";
+
+const todayDateStamp = () => new Date().toLocaleDateString();
 
 export default function JobsWorkspace({
   jobs = [],
   onRefresh = () => {},
   showNotification = () => {},
 }) {
-  const { isNight } = useTheme();
   const [viewMode, setViewMode] = useState("list"); // "list" | "studio" | "applicants"
   const [editingJobId, setEditingJobId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -35,7 +30,6 @@ export default function JobsWorkspace({
     companyName: "",
     location: "Bengaluru, India (Hybrid)",
     salaryRange: "₹18,00,000 - ₹26,00,000",
-    jobType: "FULL_TIME",
     description: "Seeking high-caliber algorithmic problem solver with expertise in distributed systems.",
     eligibilityCriteria: "B.Tech CSE/IT/ECE with 7.0+ CGPA",
     deadline: "",
@@ -55,24 +49,21 @@ export default function JobsWorkspace({
         title: jobToEdit.title || "",
         companyName: jobToEdit.companyName || "",
         location: jobToEdit.location || "Bengaluru, India (Hybrid)",
-        salaryRange: jobToEdit.salaryRange || "₹18,00,000 - ₹26,00,000",
-        jobType: jobToEdit.jobType || "FULL_TIME",
+        salaryRange: jobToEdit.salary || jobToEdit.salaryRange || "₹18,00,000 - ₹26,00,000",
         description: jobToEdit.description || "",
         eligibilityCriteria: jobToEdit.eligibilityCriteria || "B.Tech CSE/IT with 7.0+ CGPA",
-        deadline: jobToEdit.deadline ? jobToEdit.deadline.slice(0, 16) : "",
+        deadline: jobToEdit.deadline ? toDateTimeLocalInput(jobToEdit.deadline) : "",
       });
     } else {
       setEditingJobId(null);
-      const inTwoWeeks = new Date(Date.now() + 14 * 86400000);
       setJobForm({
         title: "",
         companyName: "",
         location: "Bengaluru, India (Hybrid)",
         salaryRange: "₹18,00,000 - ₹26,00,000",
-        jobType: "FULL_TIME",
         description: "Looking for competitive programmers and engineers for our core tech team.",
         eligibilityCriteria: "B.Tech CSE/IT/ECE with 7.0+ CGPA",
-        deadline: inTwoWeeks.toISOString().slice(0, 16),
+        deadline: toDateTimeLocalInput(null, 14 * 86400000),
       });
     }
     setViewMode("studio");
@@ -92,11 +83,10 @@ export default function JobsWorkspace({
         title: jobForm.title.trim(),
         companyName: jobForm.companyName.trim(),
         location: jobForm.location.trim(),
-        salaryRange: jobForm.salaryRange.trim(),
-        jobType: jobForm.jobType,
+        salary: jobForm.salaryRange.trim(),
         description: jobForm.description.trim(),
         eligibilityCriteria: jobForm.eligibilityCriteria.trim(),
-        deadline: jobForm.deadline ? new Date(jobForm.deadline).toISOString() : undefined,
+        deadline: jobForm.deadline ? toLocalDateTimeIso(jobForm.deadline) : undefined,
       };
 
       if (editingJobId) {
@@ -125,7 +115,7 @@ export default function JobsWorkspace({
     try {
       const data = await adminApi.getJobApplications(job.id);
       setApplicantsList(Array.isArray(data) ? data : []);
-    } catch (err) {
+    } catch {
       setApplicantsList([]);
     } finally {
       setLoadingApplicants(false);
@@ -138,7 +128,7 @@ export default function JobsWorkspace({
       await adminApi.updateApplicationStatus(
         appId,
         newStatus,
-        `Updated by Admin on ${new Date().toLocaleDateString()}`
+        `Updated by Admin on ${todayDateStamp()}`
       );
       showNotification(`Candidate application #${appId} updated to ${newStatus}.`);
       setApplicantsList((prev) =>
@@ -165,7 +155,7 @@ export default function JobsWorkspace({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -173,15 +163,15 @@ export default function JobsWorkspace({
                 setViewMode("list");
                 setEditingJobId(null);
               }}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#aab1a1] hover:bg-white/10 hover:text-white transition"
+              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-[#5A6478] hover:bg-gray-50 hover:text-[#0A0E1A] transition"
             >
               <ArrowLeft size={14} /> Back to Drives
             </button>
             <div>
-              <div className="text-[10px] font-black uppercase tracking-wider text-[#788874]">
-                Enterprise Studio / Placement & Careers Portal
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478]">
+                Enterprise Studio / Placement &amp; Careers Portal
               </div>
-              <h2 className="text-xl font-black text-white">
+              <h2 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                 {isEditing ? `Edit Career Drive #${editingJobId}` : "Post New Placement Drive"}
               </h2>
             </div>
@@ -194,7 +184,7 @@ export default function JobsWorkspace({
                 setViewMode("list");
                 setEditingJobId(null);
               }}
-              className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-[#aab1a1] hover:text-white transition"
+              className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
             >
               Discard Changes
             </button>
@@ -202,7 +192,7 @@ export default function JobsWorkspace({
               type="button"
               onClick={handleSaveJob}
               disabled={saving || !jobForm.title.trim() || !jobForm.companyName.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-2.5 text-xs font-black uppercase tracking-wider text-[#0c0f0a] shadow-lg shadow-[#c5ff55]/20 hover:bg-[#d5ff83] disabled:opacity-50 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] disabled:opacity-50 transition"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
               {isEditing ? "Save Drive Changes" : "Publish Drive"}
@@ -210,10 +200,10 @@ export default function JobsWorkspace({
           </div>
         </div>
 
-        <div className="rounded-3xl border border-white/10 bg-[#161a14] p-8 space-y-5 max-w-4xl mx-auto shadow-xl">
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 space-y-5 max-w-4xl mx-auto shadow-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">
                 Hiring Organization / Company Name *
               </label>
               <input
@@ -222,11 +212,11 @@ export default function JobsWorkspace({
                 placeholder="e.g. Apex Cloud Systems or Google DeepMind"
                 value={jobForm.companyName}
                 onChange={(e) => setJobForm({ ...jobForm, companyName: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold text-white focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">
                 Job Role / Position Title *
               </label>
               <input
@@ -235,78 +225,66 @@ export default function JobsWorkspace({
                 placeholder="e.g. Member of Technical Staff - Distributed Systems"
                 value={jobForm.title}
                 onChange={(e) => setJobForm({ ...jobForm, title: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold text-white focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-bold text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Location</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Location</label>
               <input
                 type="text"
                 value={jobForm.location}
                 onChange={(e) => setJobForm({ ...jobForm, location: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs text-white focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Compensation (CTC)</label>
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">Compensation (CTC)</label>
               <input
                 type="text"
                 value={jobForm.salaryRange}
                 onChange={(e) => setJobForm({ ...jobForm, salaryRange: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-mono font-bold text-[#c5ff55] focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-mono font-bold text-[#059669] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">Employment Type</label>
-              <select
-                value={jobForm.jobType}
-                onChange={(e) => setJobForm({ ...jobForm, jobType: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-bold text-white focus:border-[#c5ff55] focus:outline-none"
-              >
-                <option value="FULL_TIME" className="bg-[#161a14]">Full Time</option>
-                <option value="INTERNSHIP" className="bg-[#161a14]">Internship</option>
-                <option value="CONTRACT" className="bg-[#161a14]">Contract / Freelance</option>
-              </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">
-              Role Overview & Responsibilities
+            <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">
+              Role Overview &amp; Responsibilities
             </label>
             <textarea
               rows={6}
               value={jobForm.description}
               onChange={(e) => setJobForm({ ...jobForm, description: e.target.value })}
-              className="w-full rounded-2xl border border-white/15 bg-black/50 p-4 text-xs font-mono text-white placeholder-[#5a6b56] focus:border-[#c5ff55] focus:outline-none leading-relaxed"
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 text-xs font-mono text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none leading-relaxed"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">
-                Eligibility & Academic Criteria
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">
+                Eligibility &amp; Academic Criteria
               </label>
               <input
                 type="text"
                 placeholder="e.g. B.Tech CSE/IT with 7.5+ CGPA and DSA proficiency"
                 value={jobForm.eligibilityCriteria}
                 onChange={(e) => setJobForm({ ...jobForm, eligibilityCriteria: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs text-white focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase text-[#8f9d8a] mb-1.5">
+              <label className="block text-xs font-bold uppercase text-[#5A6478] mb-1.5">
                 Application Deadline
               </label>
               <input
                 type="datetime-local"
                 value={jobForm.deadline}
                 onChange={(e) => setJobForm({ ...jobForm, deadline: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/50 p-3 text-xs font-mono text-white focus:border-[#c5ff55] focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs font-mono text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
@@ -321,7 +299,7 @@ export default function JobsWorkspace({
   if (viewMode === "applicants" && selectedJobForApplicants) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between border-b border-white/10 pb-5">
+        <div className="flex items-center justify-between border-b border-gray-200 pb-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -329,86 +307,87 @@ export default function JobsWorkspace({
                 setViewMode("list");
                 setSelectedJobForApplicants(null);
               }}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#aab1a1] hover:text-white"
+              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-[#5A6478] hover:text-[#0A0E1A]"
             >
               <ArrowLeft size={14} /> Back to Drives
             </button>
             <div>
-              <div className="text-[10px] font-black uppercase tracking-wider text-[#788874]">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478]">
                 Applicant Pipeline Review
               </div>
-              <h2 className="text-xl font-black text-white">
+              <h2 className="font-heading text-xl font-extrabold text-[#0A0E1A]">
                 {selectedJobForApplicants.companyName} • {selectedJobForApplicants.title}
               </h2>
             </div>
           </div>
         </div>
 
-        <div className="rounded-3xl border border-white/10 bg-[#161a14] overflow-hidden shadow-xl">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 bg-black/40 font-bold uppercase tracking-wider text-[#788874]">
-              <tr>
-                <th className="p-4">App ID</th>
-                <th className="p-4">Candidate</th>
-                <th className="p-4">Email</th>
-                <th className="p-4">College</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Update Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {loadingApplicants ? (
+        <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-gray-200 bg-[#F8FAFC] font-bold uppercase tracking-wider text-[#5A6478]">
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-[#8f9d8a]">
-                    <Loader2 size={24} className="mx-auto mb-2 animate-spin text-[#c5ff55]" />
-                    Fetching candidate profiles...
-                  </td>
+                  <th className="p-4">App ID</th>
+                  <th className="p-4">Candidate</th>
+                  <th className="p-4">Email</th>
+                  <th className="p-4">College</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 text-right">Update Status</th>
                 </tr>
-              ) : applicantsList.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-[#8f9d8a]">
-                    No candidates have applied to this drive yet.
-                  </td>
-                </tr>
-              ) : (
-                applicantsList.map((app) => (
-                  <tr key={app.id} className="hover:bg-white/[0.02] transition">
-                    <td className="p-4 font-mono font-bold text-[#c5ff55]">#{app.id}</td>
-                    <td className="p-4 font-bold text-white">{app.applicantName || "Anonymous Candidate"}</td>
-                    <td className="p-4 text-[#aab1a1]">{app.applicantEmail}</td>
-                    <td className="p-4 text-[#aab1a1]">{app.college || "Direct Applicant"}</td>
-                    <td className="p-4">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                          app.status === "SELECTED"
-                            ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                            : app.status === "REJECTED"
-                            ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
-                            : "bg-blue-500/20 text-blue-400 border border-blue-500/30"
-                        }`}
-                      >
-                        {app.status || "APPLIED"}
-                      </span>
-                    </td>
-                    <td className="p-4 text-right">
-                      <select
-                        value={app.status || "APPLIED"}
-                        onChange={(e) => handleUpdateStatus(app.id, e.target.value)}
-                        disabled={updatingAppId === app.id}
-                        className="rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-[#c5ff55]"
-                      >
-                        <option value="APPLIED" className="bg-[#161a14]">APPLIED</option>
-                        <option value="UNDER_REVIEW" className="bg-[#161a14]">UNDER REVIEW</option>
-                        <option value="INTERVIEW_SCHEDULED" className="bg-[#161a14]">INTERVIEW SCHEDULED</option>
-                        <option value="SELECTED" className="bg-[#161a14]">SELECTED</option>
-                        <option value="REJECTED" className="bg-[#161a14]">REJECTED</option>
-                      </select>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {loadingApplicants ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-[#5A6478]">
+                      <Loader2 size={24} className="mx-auto mb-2 animate-spin text-[#E5322D]" />
+                      Fetching candidate profiles...
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : applicantsList.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-[#5A6478]">
+                      No candidates have applied to this drive yet.
+                    </td>
+                  </tr>
+                ) : (
+                  applicantsList.map((app) => (
+                    <tr key={app.id} className="hover:bg-gray-50 transition">
+                      <td className="p-4 font-mono font-bold text-[#E5322D]">#{app.id}</td>
+                      <td className="p-4 font-bold text-[#0A0E1A]">{app.applicantName || "Anonymous Candidate"}</td>
+                      <td className="p-4 text-[#5A6478]">{app.applicantEmail}</td>
+                      <td className="p-4 text-[#5A6478]">{app.college || "Direct Applicant"}</td>
+                      <td className="p-4">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase border ${
+                            app.status === "SELECTED"
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                              : app.status === "REJECTED"
+                              ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                              : "bg-blue-50 text-blue-700 border-blue-200"
+                          }`}
+                        >
+                          {app.status || "APPLIED"}
+                        </span>
+                      </td>
+                      <td className="p-4 text-right">
+                        <select
+                          value={app.status || "APPLIED"}
+                          onChange={(e) => handleUpdateStatus(app.id, e.target.value)}
+                          disabled={updatingAppId === app.id}
+                          className="rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#0A0E1A] focus:outline-none focus:border-[#E5322D]"
+                        >
+                          <option value="APPLIED">APPLIED</option>
+                          <option value="SHORTLISTED">SHORTLISTED</option>
+                          <option value="SELECTED">SELECTED</option>
+                          <option value="REJECTED">REJECTED</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
@@ -421,10 +400,10 @@ export default function JobsWorkspace({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className={`text-xl font-black flex items-center gap-2.5 ${isNight ? "text-white" : "text-slate-900"}`}>
-            <Briefcase size={22} className={isNight ? "text-[#c5ff55]" : "text-emerald-700"} /> Placement Drives & Careers Portal
+          <h2 className="font-heading text-xl font-extrabold flex items-center gap-2.5 text-[#0A0E1A]">
+            <Briefcase size={22} className="text-[#E5322D]" /> Placement Drives &amp; Careers Portal
           </h2>
-          <p className={`text-xs mt-0.5 ${isNight ? "text-[#aab1a1]" : "text-slate-600"}`}>
+          <p className="text-xs mt-0.5 text-[#5A6478]">
             Manage hiring drives, technical job requirements, CTC offerings, and applicant candidate pipelines.
           </p>
         </div>
@@ -432,103 +411,75 @@ export default function JobsWorkspace({
         <button
           type="button"
           onClick={() => handleOpenStudio()}
-          className="inline-flex items-center gap-2 rounded-2xl bg-[#c5ff55] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] shadow-lg shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] transition"
         >
           <Plus size={16} /> Post Career Drive Studio
         </button>
       </div>
 
       {/* Search */}
-      <div className={`relative rounded-2xl border p-3 shadow-sm ${
-        isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white"
-      }`}>
-        <Search size={15} className={`absolute left-6 top-5 ${isNight ? "text-[#5a6b56]" : "text-slate-400"}`} />
+      <div className="relative rounded-2xl border border-gray-200 bg-white p-3 shadow-xs">
+        <Search size={15} className="absolute left-6 top-5.5 text-[#5A6478]" />
         <input
           type="text"
           placeholder="Search drives by company or title..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className={`w-full rounded-xl border pl-10 pr-4 py-2 text-xs focus:outline-none transition ${
-            isNight
-              ? "border-white/10 bg-black/40 text-white placeholder-[#5a6b56] focus:border-[#c5ff55]"
-              : "border-slate-200 bg-slate-50 text-slate-900 placeholder-slate-400 focus:border-emerald-600"
-          }`}
+          className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] pl-10 pr-4 py-2 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
         />
       </div>
 
       {/* Drives Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredJobs.length === 0 ? (
-          <div className={`col-span-full py-16 text-center text-xs rounded-3xl border ${
-            isNight ? "border-white/10 bg-[#161a14] text-[#8f9d8a]" : "border-slate-200 bg-white text-slate-500"
-          }`}>
-            <Briefcase size={32} className={`mx-auto mb-2 ${isNight ? "text-[#5a6b56]" : "text-slate-400"}`} />
+          <div className="col-span-full py-16 text-center text-xs rounded-2xl border border-gray-200 bg-white text-[#5A6478]">
+            <Briefcase size={32} className="mx-auto mb-2 text-gray-400" />
             No placement drives found.
           </div>
         ) : (
           filteredJobs.map((job) => (
             <div
               key={job.id}
-              className={`group flex flex-col justify-between rounded-3xl border p-6 transition shadow-xs hover:shadow-lg ${
-                isNight
-                  ? "border-white/10 bg-[#161a14] hover:border-[#c5ff55]/40 hover:shadow-[#c5ff55]/5"
-                  : "border-slate-200 bg-white hover:border-emerald-500 hover:shadow-emerald-500/10"
-              }`}
+              className="group flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-6 transition shadow-xs hover:-translate-y-0.5 hover:border-[#E5322D]/50 hover:shadow-md"
             >
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-lg border ${
-                    isNight
-                      ? "text-[#c5ff55] bg-black/40 border-white/10"
-                      : "text-emerald-800 bg-emerald-50 border-emerald-200"
-                  }`}>
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg border text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]">
                     #{job.id}
                   </span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono border ${
-                    isNight
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                      : "bg-emerald-50 border-emerald-200 text-emerald-700"
-                  }`}>
-                    {job.salaryRange || "Competitive"}
+                  <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono border bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]">
+                    {job.salary || job.salaryRange || "Competitive"}
                   </span>
                 </div>
 
-                <div className={`text-[11px] font-bold uppercase tracking-wider ${isNight ? "text-[#788874]" : "text-slate-500"}`}>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5A6478]">
                   {job.companyName}
                 </div>
-                <h3 className={`text-base font-black mt-0.5 mb-2 transition ${
-                  isNight ? "text-white group-hover:text-[#c5ff55]" : "text-slate-900 group-hover:text-emerald-700"
-                }`}>{job.title}</h3>
+                <h3 className="font-heading text-base font-extrabold mt-0.5 mb-2 text-[#0A0E1A] group-hover:text-[#E5322D] transition">
+                  {job.title}
+                </h3>
 
-                <p className={`text-xs line-clamp-2 leading-relaxed mb-4 ${isNight ? "text-[#aab1a1]" : "text-slate-600"}`}>
+                <p className="text-xs line-clamp-2 leading-relaxed mb-4 text-[#5A6478]">
                   {job.description || "No description provided."}
                 </p>
 
-                <div className={`border-t pt-3 grid grid-cols-2 gap-2 text-[10px] ${
-                  isNight ? "border-white/10 text-[#788874]" : "border-slate-100 text-slate-500"
-                }`}>
+                <div className="border-t border-gray-100 pt-3 grid grid-cols-2 gap-2 text-[10px] text-[#5A6478]">
                   <div>
-                    <span className={`font-bold block ${isNight ? "text-[#8f9d8a]" : "text-slate-700"}`}>Location:</span>
+                    <span className="font-bold block text-[#0A0E1A]">Location:</span>
                     {job.location || "Hybrid"}
                   </div>
                   <div>
-                    <span className={`font-bold block ${isNight ? "text-[#8f9d8a]" : "text-slate-700"}`}>Eligibility:</span>
+                    <span className="font-bold block text-[#0A0E1A]">Eligibility:</span>
                     {job.eligibilityCriteria || "B.Tech"}
                   </div>
                 </div>
               </div>
 
-              <div className={`mt-5 pt-4 border-t flex items-center justify-between gap-2 ${
-                isNight ? "border-white/10" : "border-slate-100"
-              }`}>
+              <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => handleOpenStudio(job)}
-                  className={`flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                    isNight
-                      ? "border-white/15 bg-white/5 text-white hover:border-[#c5ff55] hover:text-[#c5ff55]"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-600 hover:text-emerald-700"
-                  }`}
+                  className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                 >
                   <Edit3 size={12} /> Edit Drive Studio
                 </button>
@@ -536,13 +487,9 @@ export default function JobsWorkspace({
                 <button
                   type="button"
                   onClick={() => handleOpenApplicants(job)}
-                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                    isNight
-                      ? "bg-white/10 text-white hover:bg-white/20"
-                      : "bg-slate-100 text-slate-800 hover:bg-slate-200 border border-slate-200"
-                  }`}
+                  className="flex items-center gap-1.5 rounded-xl bg-[#F8FAFC] border border-gray-200 px-3.5 py-1.5 text-xs font-bold text-[#0A0E1A] hover:bg-gray-100 transition"
                 >
-                  <Users size={13} className={isNight ? "text-[#c5ff55]" : "text-emerald-600"} /> Review Candidates
+                  <Users size={13} className="text-[#059669]" /> Review Candidates
                 </button>
               </div>
             </div>

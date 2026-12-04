@@ -1,9 +1,11 @@
 package com.collegecontest.contrib;
 
+import com.collegecontest.config.SecurityUtils;
 import com.collegecontest.contrib.dto.ContributionHistoryDTO;
 import com.collegecontest.contrib.dto.ContributionSummaryDTO;
 import com.collegecontest.contrib.dto.ContributionTypeInfoDTO;
 import com.collegecontest.contrib.dto.ContributorDTO;
+import com.collegecontest.repository.UserRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,14 +16,17 @@ import java.util.List;
 public class ContributionController {
 
     private final ContributionService contributionService;
+    private final UserRepository userRepository;
 
-    public ContributionController(ContributionService contributionService) {
+    public ContributionController(ContributionService contributionService, UserRepository userRepository) {
         this.contributionService = contributionService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping
     public ResponseEntity<Void> add(@RequestBody ContributionRequest req) {
-        contributionService.addContribution(req.getUserId(), req.getType(), req.getReferenceId());
+        Long targetUserId = SecurityUtils.resolveSelfOrAdminUserId(req.getUserId(), userRepository);
+        contributionService.addContribution(targetUserId, req.getType(), req.getReferenceId());
         return ResponseEntity.noContent().build();
     }
 

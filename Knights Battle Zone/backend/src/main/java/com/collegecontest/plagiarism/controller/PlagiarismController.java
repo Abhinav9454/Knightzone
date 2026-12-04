@@ -5,8 +5,12 @@ import com.collegecontest.plagiarism.model.PlagiarismFlag;
 import com.collegecontest.plagiarism.repository.PlagiarismFlagRepository;
 import com.collegecontest.plagiarism.service.SimilarityCheckerService;
 import com.collegecontest.repository.SubmissionRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +19,7 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping({"/admin/plagiarism", "/plagiarism"})
+@PreAuthorize("hasRole('ADMIN')")
 public class PlagiarismController {
 
     private final SimilarityCheckerService similarityCheckerService;
@@ -52,17 +57,19 @@ public class PlagiarismController {
             } catch (Exception ignored) {}
         }
         if (targetId == null) {
-            targetId = 101L;
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "contestId is required");
         }
         return scanContest(targetId);
     }
 
     @GetMapping("/flags")
+    @Transactional(readOnly = true)
     public ResponseEntity<List<PlagiarismFlag>> getPendingFlags() {
         return ResponseEntity.ok(similarityCheckerService.getPendingFlags());
     }
 
     @GetMapping("/contest/{contestId}")
+    @Transactional(readOnly = true)
     public ResponseEntity<List<PlagiarismFlag>> getContestFlags(@PathVariable Long contestId) {
         return ResponseEntity.ok(similarityCheckerService.getFlagsByContest(contestId));
     }
@@ -77,6 +84,7 @@ public class PlagiarismController {
     }
 
     @GetMapping("/comparison/{flagId}")
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getFlagComparison(@PathVariable Long flagId) {
         Optional<PlagiarismFlag> flagOpt = flagRepository.findById(flagId);
         if (flagOpt.isEmpty()) {

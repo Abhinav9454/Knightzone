@@ -1,66 +1,42 @@
 package com.collegecontest.controller;
 
+import com.collegecontest.service.SystemConfigService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/admin/config")
 public class SystemConfigController {
 
-    private static final Map<String, Object> CONFIG = new ConcurrentHashMap<>();
+    private final SystemConfigService systemConfigService;
 
-    static {
-        CONFIG.put("maintenanceMode", false);
-        CONFIG.put("registrationOpen", true);
-        CONFIG.put("aiHintsEnabled", true);
-        CONFIG.put("sandboxCpuLimitPercent", 80);
-        CONFIG.put("sandboxMemoryLimitMb", 512);
-        CONFIG.put("sandboxTimeoutSeconds", 5);
-        CONFIG.put("strictProctoringStrikes", 3);
-        CONFIG.put("announcementBanner", "Welcome to Knightzone Arena 2026! National Coding Battles are now active.");
-        CONFIG.put("lastModifiedBy", "admin@knightzone.dev");
-        CONFIG.put("lastUpdatedAt", Instant.now().toString());
+    public SystemConfigController(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
     }
 
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> getConfig() {
-        return ResponseEntity.ok(new LinkedHashMap<>(CONFIG));
+        return ResponseEntity.ok(systemConfigService.loadMergedConfig());
     }
 
     @PostMapping({"/maintenance", "/maintenance-mode"})
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> updateConfig(@RequestBody Map<String, Object> updates) {
-        if (updates.containsKey("maintenanceMode")) {
-            CONFIG.put("maintenanceMode", Boolean.valueOf(String.valueOf(updates.get("maintenanceMode"))));
-        }
-        if (updates.containsKey("registrationOpen")) {
-            CONFIG.put("registrationOpen", Boolean.valueOf(String.valueOf(updates.get("registrationOpen"))));
-        }
-        if (updates.containsKey("aiHintsEnabled")) {
-            CONFIG.put("aiHintsEnabled", Boolean.valueOf(String.valueOf(updates.get("aiHintsEnabled"))));
-        }
-        if (updates.containsKey("sandboxMemoryLimitMb")) {
-            CONFIG.put("sandboxMemoryLimitMb", Integer.valueOf(String.valueOf(updates.get("sandboxMemoryLimitMb"))));
-        }
-        if (updates.containsKey("sandboxTimeoutSeconds")) {
-            CONFIG.put("sandboxTimeoutSeconds", Integer.valueOf(String.valueOf(updates.get("sandboxTimeoutSeconds"))));
-        }
-        if (updates.containsKey("announcementBanner")) {
-            CONFIG.put("announcementBanner", String.valueOf(updates.get("announcementBanner")));
-        }
-
-        CONFIG.put("lastModifiedBy", "admin@knightzone.dev");
-        CONFIG.put("lastUpdatedAt", Instant.now().toString());
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String actor = (auth != null && auth.isAuthenticated()) ? auth.getName() : "admin";
+        Map<String, Object> merged = systemConfigService.updateConfig(updates, actor);
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("status", "success");
         resp.put("message", "System configuration and feature toggles updated successfully.");
-        resp.put("config", CONFIG);
-
+        resp.put("config", merged);
         return ResponseEntity.ok(resp);
     }
 }

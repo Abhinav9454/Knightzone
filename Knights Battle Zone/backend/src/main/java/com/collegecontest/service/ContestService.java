@@ -377,11 +377,8 @@ public class ContestService {
                 u.setId(contest.getCreatedBy().getId());
                 u.setName(contest.getCreatedBy().getName());
                 u.setPublicUserId(contest.getCreatedBy().getPublicUserId());
-                u.setEmail(contest.getCreatedBy().getEmail());
                 u.setCollege(contest.getCreatedBy().getCollege());
                 u.setDepartment(contest.getCreatedBy().getDepartment());
-                u.setAdminExpiresAt(contest.getCreatedBy().getAdminExpiresAt());
-                u.setRole(contest.getCreatedBy().getRole() != null ? contest.getCreatedBy().getRole().toString() : null);
                 dto.setCreatedBy(u);
             } catch (Exception ignored) {
                 // Detached lazy proxy fallback
@@ -439,11 +436,8 @@ public class ContestService {
         user.setId(contest.getCreatedById());
         user.setName(contest.getCreatedByName());
         user.setPublicUserId(contest.getCreatedByPublicUserId());
-        user.setEmail(contest.getCreatedByEmail());
         user.setCollege(contest.getCreatedByCollege());
         user.setDepartment(contest.getCreatedByDepartment());
-        user.setAdminExpiresAt(contest.getCreatedByAdminExpiresAt());
-        user.setRole(contest.getCreatedByRole() != null ? contest.getCreatedByRole().toString() : null);
         return user;
     }
 
@@ -458,7 +452,7 @@ public class ContestService {
         dto.setOutputFormat(problem.getOutputFormat());
         dto.setSampleInput(problem.getSampleInput());
         dto.setSampleOutput(problem.getSampleOutput());
-        dto.setTestCases(problem.getTestCases());
+        dto.setTestCases(null);
         dto.setPoints(problem.getPoints());
         return dto;
     }

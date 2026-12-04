@@ -1,21 +1,16 @@
--- Schema for adaptive difficulty
+-- Schema reference aligned with MySQL 8.0 and Flyway migrations (use Flyway V1..V8 for full schema)
 CREATE TABLE IF NOT EXISTS user_skill (
   user_id BIGINT NOT NULL PRIMARY KEY,
+  average_score DOUBLE NULL,
+  games_played INT NULL,
+  highest_score DOUBLE NULL,
+  lowest_score DOUBLE NULL,
   skill_score DOUBLE NOT NULL,
-  last_updated TIMESTAMP NULL
+  version INT NULL,
+  last_updated DATETIME(6) NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS problem (
-  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  title VARCHAR(512) NOT NULL,
-  difficulty DOUBLE NOT NULL
-);
-
-CREATE INDEX idx_user_skill_user_id ON user_skill(user_id);
-CREATE INDEX idx_problem_difficulty ON problem(difficulty);
 
 -- Placement module scaffold tables
-USE `contestdb`;
 
 CREATE TABLE IF NOT EXISTS placement_students (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -53,6 +48,7 @@ CREATE TABLE IF NOT EXISTS placement_tpo (
 CREATE TABLE IF NOT EXISTS placement_jobs (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   company_id BIGINT NOT NULL,
+  company_name VARCHAR(255) NULL,
   title VARCHAR(255) NOT NULL,
   description TEXT NULL,
   eligibility_criteria TEXT NULL,
@@ -87,10 +83,10 @@ CREATE TABLE IF NOT EXISTS placement_questions (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   test_id BIGINT NOT NULL,
   question_text TEXT NOT NULL,
-  option_a VARCHAR(512) NULL,
-  option_b VARCHAR(512) NULL,
-  option_c VARCHAR(512) NULL,
-  option_d VARCHAR(512) NULL,
+  optiona VARCHAR(512) NULL,
+  optionb VARCHAR(512) NULL,
+  optionc VARCHAR(512) NULL,
+  optiond VARCHAR(512) NULL,
   correct_option VARCHAR(8) NULL,
   marks INT NULL
 );
@@ -295,19 +291,7 @@ CREATE INDEX idx_solved_solved_at ON user_solved_problems(solved_at);
 CREATE INDEX idx_github_contrib_user ON github_contributions(user_id);
 CREATE INDEX idx_github_contrib_updated ON github_contributions(last_updated);
 
--- Advanced leaderboard filter indexes
-CREATE INDEX idx_users_college ON users(college);
-CREATE INDEX idx_users_department ON users(department);
-CREATE INDEX idx_users_location ON users(location);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_last_used_at DATETIME NULL;
-CREATE INDEX idx_users_ai_last_used_at ON users(ai_last_used_at);
-ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS created_at DATETIME NULL;
-ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS updated_at DATETIME NULL;
-UPDATE quizzes SET created_at = COALESCE(created_at, start_time, NOW()), updated_at = COALESCE(updated_at, created_at, NOW());
-CREATE INDEX idx_quizzes_created_at ON quizzes(created_at);
-CREATE INDEX idx_contests_mode ON contests(mode);
-CREATE INDEX idx_problems_difficulty ON problems(difficulty);
-CREATE INDEX idx_problems_contest_id ON problems(contest_id);
-CREATE INDEX idx_submissions_status_submitted_problem_user ON submissions(status, submitted_at, problem_id, user_id);
+-- Advanced leaderboard columns and indexes are managed idempotently by Flyway migrations (V1..V8).
+SELECT 1;
 
 

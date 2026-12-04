@@ -4,6 +4,8 @@ import com.collegecontest.ai.dto.AiUseRequest;
 import com.collegecontest.ai.dto.AiUsageResponse;
 import com.collegecontest.model.User;
 import com.collegecontest.repository.UserRepository;
+import com.collegecontest.service.SystemConfigService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,9 @@ public class AiUsageService {
     @Value("${ai.usage.cooldown-hours:24}")
     private long cooldownHours;
 
+    @Autowired(required = false)
+    private SystemConfigService systemConfigService;
+
     public AiUsageService(
             UserRepository userRepository,
             AiPromptTemplateService promptTemplateService,
@@ -34,6 +39,9 @@ public class AiUsageService {
 
     @Transactional
     public AiUsageResponse useAi(String userEmail, AiUseRequest request) {
+        if (systemConfigService != null && !systemConfigService.isAiHintsEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "AI hints are currently disabled by administrator.");
+        }
         User user = getUser(userEmail);
         LocalDateTime now = LocalDateTime.now();
         Duration cooldown = Duration.ofHours(Math.max(1, cooldownHours));

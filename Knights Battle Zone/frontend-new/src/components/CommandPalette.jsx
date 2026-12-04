@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -12,7 +12,6 @@ import {
   LayoutDashboard,
   User,
   ArrowRight,
-  Sparkles,
   Video,
   FileText,
   ShieldCheck,
@@ -230,9 +229,8 @@ export default function CommandPalette({ isOpen, onClose }) {
   const { isAdmin, adminMode } = useAuth();
 
   const isDedicatedAdmin = isAdmin && adminMode !== false;
-  const itemsPool = isDedicatedAdmin ? ADMIN_COMMAND_ITEMS : COMMAND_ITEMS;
+  const itemsPool = isDedicatedAdmin ? [...ADMIN_COMMAND_ITEMS, ...COMMAND_ITEMS] : COMMAND_ITEMS;
 
-  // Filter items
   const filteredItems = itemsPool.filter((item) => {
     const q = query.toLowerCase();
     return (
@@ -242,18 +240,23 @@ export default function CommandPalette({ isOpen, onClose }) {
     );
   });
 
-  // Focus input when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setQuery("");
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen]);
+  const handleClose = useCallback(() => {
+    setQuery("");
+    setSelectedIndex(0);
+    onClose();
+  }, [onClose]);
 
-  // Keyboard navigation inside modal
+  const handleSelect = useCallback(
+    (path) => {
+      navigate(path);
+      handleClose();
+    },
+    [navigate, handleClose]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 40);
 
     const handleKeyDown = (e) => {
       if (e.key === "ArrowDown") {
@@ -264,7 +267,7 @@ export default function CommandPalette({ isOpen, onClose }) {
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setSelectedIndex((prev) =>
-          prev > 0 ? prev - 1 : filteredItems.length - 1
+          prev > 0 ? prev - 1 : Math.max(0, filteredItems.length - 1)
         );
       } else if (e.key === "Enter") {
         e.preventDefault();
@@ -273,43 +276,44 @@ export default function CommandPalette({ isOpen, onClose }) {
         }
       } else if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        handleClose();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, filteredItems, selectedIndex]);
-
-  const handleSelect = (path) => {
-    navigate(path);
-    onClose();
-  };
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, filteredItems, selectedIndex, handleSelect, handleClose]);
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 sm:pt-28 p-4">
+        <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4">
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={handleClose}
+            className="fixed inset-0 bg-[#0A0E1A]/50 backdrop-blur-sm"
           />
 
-          {/* Palette Container */}
+          {/* Contrast Command Palette Surface */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: -16 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            initial={{ opacity: 0, scale: 0.97, y: -12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -16 }}
-            transition={{ duration: 0.15 }}
-            className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-white/10 bg-[#161a14] shadow-2xl shadow-black/80"
+            exit={{ opacity: 0, scale: 0.97, y: -12 }}
+            transition={{ duration: 0.14 }}
+            className="relative flex w-full max-w-[min(580px,calc(100vw-2rem))] max-h-[82dvh] flex-col overflow-hidden rounded-2xl border border-[#1F2A3F] bg-[#131A2A] text-[#F5F7FA] shadow-2xl"
           >
             {/* Search Input Bar */}
-            <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
-              <Search size={18} className="text-[#aab1a1]" />
+            <div className="flex items-center gap-3 border-b border-[#1F2A3F] px-4 py-3.5">
+              <Search size={18} className="text-[#00E5A0] shrink-0" />
               <input
                 ref={inputRef}
                 value={query}
@@ -317,23 +321,27 @@ export default function CommandPalette({ isOpen, onClose }) {
                   setQuery(e.target.value);
                   setSelectedIndex(0);
                 }}
-                placeholder="Teleport to Arena, Problems, Contests, Guilds... (ESC to close)"
-                className="w-full bg-transparent text-sm text-white placeholder-[#788071] outline-none"
+                placeholder="Jump to Problems, Arena, Contests, Resume Audit..."
+                className="w-full bg-transparent text-sm text-[#F5F7FA] placeholder-[#94A3B8] outline-none"
               />
-              <span className="hidden sm:inline-flex items-center rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-[#aab1a1]">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="hidden sm:inline-flex items-center rounded-md border border-[#1F2A3F] bg-[#1A2236] px-2 py-0.5 text-[10px] font-mono font-semibold text-[#94A3B8] hover:text-white"
+              >
                 ESC
-              </span>
+              </button>
             </div>
 
             {/* List Results */}
-            <div className="max-h-96 overflow-y-auto p-2">
+            <div className="flex-1 overflow-y-auto p-2">
               {filteredItems.length === 0 ? (
                 <div className="py-12 text-center">
-                  <p className="text-sm font-semibold text-[#aab1a1]">
-                    No matching destinations found for "{query}"
+                  <p className="text-sm font-semibold text-[#F5F7FA]">
+                    No matching destinations for "{query}"
                   </p>
-                  <p className="mt-1 text-xs text-[#788071]">
-                    Try searching "arena", "contests", "jobs", or "dsa"
+                  <p className="mt-1 text-xs text-[#94A3B8]">
+                    Try searching "arena", "contests", "jobs", or "resume"
                   </p>
                 </div>
               ) : (
@@ -345,38 +353,35 @@ export default function CommandPalette({ isOpen, onClose }) {
                     return (
                       <button
                         key={item.id}
+                        type="button"
                         onClick={() => handleSelect(item.path)}
                         onMouseEnter={() => setSelectedIndex(index)}
                         className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition ${
                           isSelected
-                            ? "bg-[#c5ff55]/15 text-[#c5ff55]"
-                            : "text-[#c7ccc2] hover:bg-white/5"
+                            ? "bg-[#00E5A0]/12 text-[#F5F7FA]"
+                            : "text-[#CBD5E1] hover:bg-white/5"
                         }`}
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${
                               isSelected
-                                ? "bg-[#c5ff55] text-[#14170f]"
-                                : "bg-white/5 text-[#aab1a1]"
+                                ? "bg-[#00E5A0] text-[#0A0E1A]"
+                                : "bg-[#1A2236] text-[#94A3B8]"
                             }`}
                           >
                             <Icon size={16} />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <span
-                                className={`text-xs font-bold ${
-                                  isSelected ? "text-white" : "text-[#c7ccc2]"
-                                }`}
-                              >
+                              <span className="truncate text-xs font-semibold text-[#F5F7FA]">
                                 {item.title}
                               </span>
-                              <span className="rounded bg-white/5 px-1.5 py-0.5 text-[9px] font-semibold text-[#788071]">
+                              <span className="shrink-0 rounded bg-[#1A2236] border border-[#1F2A3F] px-1.5 py-0.5 text-[10px] font-mono text-[#94A3B8]">
                                 {item.category}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#788071]">
+                            <p className="truncate text-[11px] text-[#94A3B8]">
                               {item.subtitle}
                             </p>
                           </div>
@@ -384,9 +389,9 @@ export default function CommandPalette({ isOpen, onClose }) {
 
                         <ArrowRight
                           size={14}
-                          className={`transition ${
+                          className={`shrink-0 transition ${
                             isSelected
-                              ? "translate-x-0.5 text-[#c5ff55] opacity-100"
+                              ? "translate-x-0.5 text-[#00E5A0] opacity-100"
                               : "opacity-0"
                           }`}
                         />
@@ -398,26 +403,26 @@ export default function CommandPalette({ isOpen, onClose }) {
             </div>
 
             {/* Quick Hints Footer */}
-            <div className="flex items-center justify-between border-t border-white/10 bg-black/40 px-4 py-2.5 text-[11px] text-[#788071]">
+            <div className="flex items-center justify-between border-t border-[#1F2A3F] bg-[#0F1523] px-4 py-2.5 text-[11px] text-[#94A3B8]">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px]">
+                  <kbd className="rounded border border-[#1F2A3F] bg-[#1A2236] px-1.5 py-0.5 font-mono text-[10px]">
                     ↑
                   </kbd>
-                  <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px]">
+                  <kbd className="rounded border border-[#1F2A3F] bg-[#1A2236] px-1.5 py-0.5 font-mono text-[10px]">
                     ↓
                   </kbd>
-                  to navigate
+                  navigate
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px]">
+                  <kbd className="rounded border border-[#1F2A3F] bg-[#1A2236] px-1.5 py-0.5 font-mono text-[10px]">
                     ↵
                   </kbd>
-                  to select
+                  open
                 </span>
               </div>
-              <span className="font-semibold text-[#c5ff55]/80">
-                Knightzone Teleport
+              <span className="font-mono font-semibold text-[#00E5A0]">
+                Knightzone Quick Jump
               </span>
             </div>
           </motion.div>

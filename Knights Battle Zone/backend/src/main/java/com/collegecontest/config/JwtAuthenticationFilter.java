@@ -63,10 +63,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            String email = jwtService.extractEmail(jwt);
+            String email = jwtService.extractEmailOrThrow(jwt);
 
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                autoRevokeExpiredAdmin(email);
+                String tokenRole = jwtService.extractRole(jwt);
+                if ("ADMIN".equalsIgnoreCase(tokenRole)) {
+                    autoRevokeExpiredAdmin(email);
+                }
 
                 UserDetails userDetails = customUserDetailsService.loadUserByUsername(email);
 

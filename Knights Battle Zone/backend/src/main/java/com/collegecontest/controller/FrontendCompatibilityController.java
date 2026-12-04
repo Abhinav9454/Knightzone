@@ -1,72 +1,98 @@
 package com.collegecontest.controller;
 
-import com.collegecontest.model.User;
+import com.collegecontest.config.SecurityUtils;
 import com.collegecontest.model.Submission;
+import com.collegecontest.model.User;
+import com.collegecontest.models.placement.Job;
+import com.collegecontest.repositories.placement.JobRepository;
 import com.collegecontest.repository.ContestParticipantRepository;
 import com.collegecontest.repository.ContestRepository;
 import com.collegecontest.repository.SubmissionRepository;
 import com.collegecontest.repository.UserRepository;
+import com.collegecontest.review.ReviewFlag;
+import com.collegecontest.review.ReviewFlagRepository;
+import com.collegecontest.service.AuditLogService;
+import com.collegecontest.suspicious.model.SuspiciousActivity;
+import com.collegecontest.suspicious.repository.SuspiciousActivityRepository;
+import com.collegecontest.team.model.Team;
+import com.collegecontest.team.model.TeamContestScore;
+import com.collegecontest.team.model.TeamMember;
+import com.collegecontest.team.repository.TeamContestScoreRepository;
+import com.collegecontest.team.repository.TeamMemberRepository;
+import com.collegecontest.team.repository.TeamRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.*;
 
 @RestController
 @RequestMapping("")
 public class FrontendCompatibilityController {
 
-    private static final String DEFAULT_USER_ROLE = "USER";
     private static final String TEAM_CAPTAIN_ROLE = "Captain";
     private static final String TEAM_MEMBER_ROLE = "Member";
     private static final String ACTION_DISMISS = "DISMISS";
+    private static final String ACTION_DISQUALIFY = "DISQUALIFY";
+    private static final String ACTION_DISQUALIFIED = "DISQUALIFIED";
+    private static final String ACTION_APPROVE = "APPROVE";
+    private static final String ACTION_APPROVED = "APPROVED";
     private static final String STATUS_REVIEWED = "REVIEWED";
     private static final String STATUS_DISMISSED = "DISMISSED";
     private static final String STATUS_RESOLVED = "RESOLVED";
     private static final String STATUS_INVESTIGATING = "INVESTIGATING";
+    private static final String STATUS_PENDING = "PENDING";
+    private static final String INVESTIGATING_MARKER = "[INVESTIGATING]";
     private static final int CALENDAR_LOOKBACK_DAYS = 90;
-    private static final int MAX_DAILY_ACTIVITY = 8;
-    private static final double ACTIVE_DAY_THRESHOLD = 0.35;
 
     private final UserRepository userRepository;
     private final ContestRepository contestRepository;
     private final ContestParticipantRepository contestParticipantRepository;
     private final SubmissionRepository submissionRepository;
-
-    private final AtomicLong teamIdSeq = new AtomicLong(2);
-    private final Map<Long, TeamPayload> teams = new ConcurrentHashMap<>();
-    private final Map<Long, ReviewFlagPayload> reviewFlags = new ConcurrentHashMap<>();
-    private final Map<Long, SuspiciousPayload> suspiciousUsers = new ConcurrentHashMap<>();
-    private final List<FlaggedPayload> flaggedSubmissions = new CopyOnWriteArrayList<>();
+    private final ReviewFlagRepository reviewFlagRepository;
+    private final SuspiciousActivityRepository suspiciousActivityRepository;
+    private final TeamRepository teamRepository;
+    private final TeamMemberRepository teamMemberRepository;
+    private final TeamContestScoreRepository teamContestScoreRepository;
+    private final JobRepository jobRepository;
+    private final AuditLogService auditLogService;
 
     public FrontendCompatibilityController(
             UserRepository userRepository,
             ContestRepository contestRepository,
             ContestParticipantRepository contestParticipantRepository,
-            SubmissionRepository submissionRepository) {
+            SubmissionRepository submissionRepository,
+            ReviewFlagRepository reviewFlagRepository,
+            SuspiciousActivityRepository suspiciousActivityRepository,
+            TeamRepository teamRepository,
+            TeamMemberRepository teamMemberRepository,
+            TeamContestScoreRepository teamContestScoreRepository,
+            JobRepository jobRepository,
+            AuditLogService auditLogService) {
         this.userRepository = userRepository;
         this.contestRepository = contestRepository;
         this.contestParticipantRepository = contestParticipantRepository;
         this.submissionRepository = submissionRepository;
-        seedData();
+        this.reviewFlagRepository = reviewFlagRepository;
+        this.suspiciousActivityRepository = suspiciousActivityRepository;
+        this.teamRepository = teamRepository;
+        this.teamMemberRepository = teamMemberRepository;
+        this.teamContestScoreRepository = teamContestScoreRepository;
+        this.jobRepository = jobRepository;
+        this.auditLogService = auditLogService;
     }
 
     @GetMapping("/activity/calendar")
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> getActivityCalendar() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         Long userId = null;
@@ -84,9 +110,7 @@ public class FrontendCompatibilityController {
             if (dailyCounts != null) {
                 for (Object[] row : dailyCounts) {
                     if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
-                        String dateStr = row[0].toString();
-                        int cnt = ((Number) row[1]).intValue();
-                        countsByDate.put(dateStr, cnt);
+                        countsByDate.put(row[0].toString(), ((Number) row[1]).intValue());
                     }
                 }
             }
@@ -102,24 +126,69 @@ public class FrontendCompatibilityController {
     }
 
     @GetMapping("/integrity/flagged")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
     public List<FlaggedPayload> getFlagged() {
-        return List.copyOf(flaggedSubmissions);
+        List<ReviewFlag> flags = reviewFlagRepository
+                .findAll(PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))
+                .getContent();
+        if (flags.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> submissionIds = new HashSet<>();
+        for (ReviewFlag f : flags) {
+            if (f.getSubmissionId() != null) {
+                submissionIds.add(f.getSubmissionId());
+            }
+        }
+        Map<Long, Submission> submissionMap = new HashMap<>();
+        for (Submission sub : submissionRepository.findAllById(submissionIds)) {
+            submissionMap.put(sub.getId(), sub);
+        }
+
+        List<FlaggedPayload> out = new ArrayList<>(flags.size());
+        for (ReviewFlag f : flags) {
+            Submission sub = submissionMap.get(f.getSubmissionId());
+            Long uid = sub != null && sub.getUser() != null ? sub.getUser().getId() : null;
+            String username = (sub != null && sub.getUser() != null)
+                    ? (sub.getUser().getName() != null ? sub.getUser().getName() : sub.getUser().getEmail())
+                    : "Unknown";
+            String status = f.getStatus() != null ? f.getStatus() : STATUS_PENDING;
+            String detectedAt = f.getCreatedAt() != null ? f.getCreatedAt().toString() : "";
+            out.add(new FlaggedPayload(
+                    f.getId(),
+                    f.getSubmissionId(),
+                    uid,
+                    username,
+                    f.getReason() != null ? f.getReason() : "Flagged for integrity review",
+                    STATUS_PENDING.equalsIgnoreCase(status) ? "HIGH" : "MEDIUM",
+                    status,
+                    detectedAt
+            ));
+        }
+        return out;
     }
 
     @PostMapping("/integrity/{id}/review")
     @PreAuthorize("hasRole('ADMIN')")
-    public void reviewIntegrity(@PathVariable Long id, @RequestBody Map<String, String> body) {
+    @Transactional
+    public void reviewIntegrity(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
         String action = body == null
                 ? STATUS_REVIEWED
-                : body.getOrDefault("action", STATUS_REVIEWED).toUpperCase();
-        String nextStatus = ACTION_DISMISS.equals(action) ? STATUS_DISMISSED : STATUS_REVIEWED;
-        flaggedSubmissions.stream()
-                .filter(f -> Objects.equals(f.id, id))
-                .findFirst()
-                .ifPresent(f -> f.status = nextStatus);
+                : body.getOrDefault("action", STATUS_REVIEWED).trim().toUpperCase();
+        String nextStatus = switch (action) {
+            case ACTION_DISMISS, STATUS_DISMISSED -> STATUS_DISMISSED;
+            case ACTION_DISQUALIFY, ACTION_DISQUALIFIED -> ACTION_DISQUALIFIED;
+            case ACTION_APPROVE, ACTION_APPROVED -> ACTION_APPROVED;
+            default -> STATUS_REVIEWED;
+        };
+        updateReviewFlagStatus(id, nextStatus);
+        auditLogService.record("INTEGRITY_REVIEW", "/integrity/" + id + "/review", "SUCCESS", "Set integrity status to " + nextStatus);
     }
 
     @GetMapping("/dashboard/summary")
+    @Transactional(readOnly = true)
     public Map<String, Object> getDashboardSummary() {
         User me = currentUser();
         Long userId = me.getId();
@@ -167,6 +236,7 @@ public class FrontendCompatibilityController {
     }
 
     @GetMapping("/placement/readiness")
+    @Transactional(readOnly = true)
     public Map<String, Object> placementReadiness() {
         User me = currentUser();
         Long userId = me.getId();
@@ -187,11 +257,11 @@ public class FrontendCompatibilityController {
         long hardSolved = difficultyCounts.getOrDefault("HARD", 0L);
 
         int rating = safeRating(me.getRating());
-        int dataStructures = clampPercent(20 + (uniqueSolved * 4) + (easySolved * 2) + (mediumSolved * 2));
-        int algorithms = clampPercent(15 + (mediumSolved * 4) + (hardSolved * 6));
-        int systemDesign = clampPercent(10 + (hardSolved * 8) + Math.max(0, (rating - 1200) / 10.0));
-        int database = clampPercent(22 + (acceptedSubmissions * 2) + (mediumSolved * 1.5));
-        int oopConcepts = clampPercent(24 + (acceptedSubmissions * 1.6) + Math.max(0, (rating - 1000) / 12.0));
+        int dataStructures = totalSubmissions == 0 ? 0 : clampPercent((uniqueSolved * 5) + (easySolved * 2) + (mediumSolved * 3));
+        int algorithms = totalSubmissions == 0 ? 0 : clampPercent((mediumSolved * 5) + (hardSolved * 8));
+        int systemDesign = totalSubmissions == 0 ? 0 : clampPercent((hardSolved * 9) + Math.max(0, (rating - 1200) / 10.0));
+        int database = totalSubmissions == 0 ? 0 : clampPercent((acceptedSubmissions * 3) + (mediumSolved * 2));
+        int oopConcepts = totalSubmissions == 0 ? 0 : clampPercent((acceptedSubmissions * 2.5) + Math.max(0, (rating - 1000) / 15.0));
 
         List<Map<String, Object>> topics = List.of(
                 Map.of("name", "Data Structures", "mastery", dataStructures, "importance", "HIGH"),
@@ -201,14 +271,32 @@ public class FrontendCompatibilityController {
                 Map.of("name", "OOP Concepts", "mastery", oopConcepts, "importance", "MEDIUM"));
 
         double acceptancePercent = totalSubmissions == 0 ? 0 : (acceptedSubmissions * 100.0 / totalSubmissions);
-        int googleMatch = companyMatch((algorithms * 0.45) + (systemDesign * 0.35) + (dataStructures * 0.2), rating, acceptancePercent);
-        int microsoftMatch = companyMatch((dataStructures * 0.35) + (algorithms * 0.35) + (oopConcepts * 0.3), rating, acceptancePercent);
-        int amazonMatch = companyMatch((systemDesign * 0.4) + (algorithms * 0.35) + (database * 0.25), rating, acceptancePercent);
+        List<Job> openJobs = jobRepository.findActiveByStatus(Job.Status.OPEN, LocalDateTime.now());
+        Map<String, Job> uniqueCompanyJobs = new LinkedHashMap<>();
+        for (Job job : openJobs) {
+            String compName = (job.getCompanyName() != null && !job.getCompanyName().isBlank())
+                    ? job.getCompanyName().trim()
+                    : "Hiring Partner #" + job.getCompanyId();
+            uniqueCompanyJobs.putIfAbsent(compName, job);
+            if (uniqueCompanyJobs.size() >= 6) {
+                break;
+            }
+        }
 
-        List<Map<String, Object>> companies = List.of(
-                Map.of("name", "Google", "match", googleMatch, "requiredTopics", List.of("Algorithms", "System Design", "Data Structures")),
-                Map.of("name", "Microsoft", "match", microsoftMatch, "requiredTopics", List.of("Data Structures", "Algorithms", "OOP Concepts")),
-                Map.of("name", "Amazon", "match", amazonMatch, "requiredTopics", List.of("System Design", "Algorithms", "Database")));
+        List<Map<String, Object>> companies = new ArrayList<>();
+        for (Map.Entry<String, Job> entry : uniqueCompanyJobs.entrySet()) {
+            String companyName = entry.getKey();
+            Job job = entry.getValue();
+            List<String> requiredTopics = inferRequiredTopics(job);
+            double topicAvg = computeTopicAverage(requiredTopics, dataStructures, algorithms, systemDesign, database, oopConcepts);
+            int match = totalSubmissions == 0 ? 0 : companyMatch(topicAvg, rating, acceptancePercent);
+            companies.add(Map.of(
+                    "name", companyName,
+                    "role", job.getTitle(),
+                    "match", match,
+                    "requiredTopics", requiredTopics
+            ));
+        }
 
         return Map.of(
                 "topics", topics,
@@ -217,43 +305,174 @@ public class FrontendCompatibilityController {
     }
 
     @GetMapping("/review-flags")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
     public Collection<ReviewFlagPayload> getReviewFlags() {
-        return List.copyOf(reviewFlags.values());
+        List<ReviewFlag> flags = reviewFlagRepository
+                .findAll(PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))
+                .getContent();
+        if (flags.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> reviewerIds = new HashSet<>();
+        for (ReviewFlag f : flags) {
+            if (f.getReviewerId() != null) {
+                reviewerIds.add(f.getReviewerId());
+            }
+        }
+        Map<Long, User> reviewerMap = new HashMap<>();
+        for (User u : userRepository.findAllById(reviewerIds)) {
+            reviewerMap.put(u.getId(), u);
+        }
+
+        List<ReviewFlagPayload> out = new ArrayList<>(flags.size());
+        for (ReviewFlag f : flags) {
+            User reviewer = f.getReviewerId() != null ? reviewerMap.get(f.getReviewerId()) : null;
+            out.add(new ReviewFlagPayload(
+                    f.getId(),
+                    "SUBMISSION",
+                    f.getSubmissionId(),
+                    f.getReason() != null ? f.getReason() : "Automated integrity check",
+                    f.getReviewerId(),
+                    reviewer != null ? reviewer.getName() : "System",
+                    f.getStatus() != null ? f.getStatus() : STATUS_PENDING,
+                    f.getCreatedAt() != null ? f.getCreatedAt().toString() : ""
+            ));
+        }
+        return out;
     }
 
     @PostMapping("/review-flags/{id}/resolve")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
     public void resolveFlag(@PathVariable Long id) {
         updateReviewFlagStatus(id, STATUS_RESOLVED);
+        auditLogService.record("RESOLVE_REVIEW_FLAG", "/review-flags/" + id + "/resolve", "SUCCESS", "Resolved review flag #" + id);
     }
 
     @PostMapping("/review-flags/{id}/dismiss")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
     public void dismissFlag(@PathVariable Long id) {
         updateReviewFlagStatus(id, STATUS_DISMISSED);
+        auditLogService.record("DISMISS_REVIEW_FLAG", "/review-flags/" + id + "/dismiss", "SUCCESS", "Dismissed review flag #" + id);
     }
 
     @GetMapping("/suspicious")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
     public Collection<SuspiciousPayload> getSuspicious() {
-        return List.copyOf(suspiciousUsers.values());
+        List<SuspiciousActivity> activities = suspiciousActivityRepository
+                .findAll(PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))
+                .getContent();
+        if (activities.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> userIds = new HashSet<>();
+        for (SuspiciousActivity act : activities) {
+            userIds.add(act.getUserId());
+        }
+        Map<Long, User> userMap = new HashMap<>();
+        for (User u : userRepository.findAllById(userIds)) {
+            userMap.put(u.getId(), u);
+        }
+
+        List<SuspiciousPayload> out = new ArrayList<>(activities.size());
+        for (SuspiciousActivity act : activities) {
+            User u = userMap.get(act.getUserId());
+            String username = u != null ? (u.getName() != null ? u.getName() : u.getEmail()) : ("User #" + act.getUserId());
+            String severity = (act.getScore() != null && act.getScore() >= 0.75)
+                    ? "HIGH"
+                    : (act.getScore() != null && act.getScore() >= 0.45 ? "MEDIUM" : "LOW");
+            String status = Boolean.TRUE.equals(act.getResolved())
+                    ? STATUS_RESOLVED
+                    : ((act.getDetails() != null && act.getDetails().contains(INVESTIGATING_MARKER))
+                            ? STATUS_INVESTIGATING
+                            : "FLAGGED");
+            out.add(new SuspiciousPayload(
+                    act.getUserId(),
+                    username,
+                    act.getReason(),
+                    severity,
+                    act.getCreatedAt() != null ? act.getCreatedAt().toString() : "",
+                    status
+            ));
+        }
+        return out;
     }
 
     @PostMapping("/suspicious/{userId}/investigate")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
     public void investigate(@PathVariable Long userId) {
-        SuspiciousPayload payload = suspiciousUsers.get(userId);
-        if (payload != null) {
-            payload.status = STATUS_INVESTIGATING;
+        List<SuspiciousActivity> activities = suspiciousActivityRepository.findByUserIdAndResolvedFalse(userId);
+        for (SuspiciousActivity act : activities) {
+            String currentDetails = act.getDetails() == null ? "" : act.getDetails();
+            if (!currentDetails.contains(INVESTIGATING_MARKER)) {
+                act.setDetails(currentDetails.isBlank() ? INVESTIGATING_MARKER : currentDetails + " " + INVESTIGATING_MARKER);
+                suspiciousActivityRepository.save(act);
+            }
         }
+        auditLogService.record("INVESTIGATE_USER", "/suspicious/" + userId + "/investigate", "SUCCESS", "Initiated investigation on user #" + userId);
     }
 
     @GetMapping("/teams")
+    @Transactional(readOnly = true)
     public Collection<TeamPayload> getTeams() {
-        return List.copyOf(teams.values());
+        List<Team> allTeams = teamRepository
+                .findAll(PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "id")))
+                .getContent();
+        if (allTeams.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> teamIds = allTeams.stream().map(Team::getId).toList();
+        List<TeamMember> allMembers = teamMemberRepository.findByTeamIdIn(teamIds);
+        Set<Long> memberUserIds = new HashSet<>();
+        for (TeamMember tm : allMembers) {
+            memberUserIds.add(tm.getUserId());
+        }
+
+        Map<Long, User> userMap = new HashMap<>();
+        for (User u : userRepository.findAllById(memberUserIds)) {
+            userMap.put(u.getId(), u);
+        }
+
+        Map<Long, List<TeamMemberPayload>> membersByTeam = new HashMap<>();
+        for (TeamMember tm : allMembers) {
+            List<TeamMemberPayload> list = membersByTeam.computeIfAbsent(tm.getTeamId(), k -> new ArrayList<>());
+            User u = userMap.get(tm.getUserId());
+            String memberName = u != null ? (u.getName() != null ? u.getName() : u.getEmail()) : ("User #" + tm.getUserId());
+            String role = list.isEmpty() ? TEAM_CAPTAIN_ROLE : TEAM_MEMBER_ROLE;
+            list.add(new TeamMemberPayload(tm.getUserId(), memberName, role));
+        }
+
+        Map<Long, Double> scoreByTeam = new HashMap<>();
+        Map<Long, Integer> contestsByTeam = new HashMap<>();
+        for (TeamContestScore tcs : teamContestScoreRepository.findByTeamIdIn(teamIds)) {
+            double total = (tcs.getTotalScore() != null ? tcs.getTotalScore() : 0.0)
+                    + (tcs.getBonusAwarded() != null ? tcs.getBonusAwarded() : 0.0);
+            scoreByTeam.merge(tcs.getTeamId(), total, Double::sum);
+            contestsByTeam.merge(tcs.getTeamId(), 1, Integer::sum);
+        }
+
+        List<TeamPayload> payloads = new ArrayList<>(allTeams.size());
+        for (Team team : allTeams) {
+            TeamPayload payload = new TeamPayload();
+            payload.id = team.getId();
+            payload.name = team.getName();
+            payload.members = membersByTeam.getOrDefault(team.getId(), List.of());
+            payload.score = (int) Math.round(scoreByTeam.getOrDefault(team.getId(), 0.0));
+            payload.contestsPlayed = contestsByTeam.getOrDefault(team.getId(), 0);
+            payloads.add(payload);
+        }
+        return payloads;
     }
 
     @PostMapping("/teams")
+    @Transactional
     public TeamPayload createTeam(@RequestBody Map<String, String> body) {
         String name = body == null ? "New Team" : body.getOrDefault("name", "New Team").trim();
         if (name.isBlank()) {
@@ -261,33 +480,53 @@ public class FrontendCompatibilityController {
         }
 
         User me = currentUser();
-        TeamPayload team = new TeamPayload();
-        team.id = teamIdSeq.incrementAndGet();
-        team.name = name;
-        team.score = 0;
-        team.contestsPlayed = 0;
-        team.members = new ArrayList<>(List.of(new TeamMemberPayload(me.getId(), me.getName(), TEAM_CAPTAIN_ROLE)));
-        teams.put(team.id, team);
-        return team;
+        Team team = new Team();
+        team.setName(name);
+        Team saved = teamRepository.save(team);
+
+        TeamMember captain = new TeamMember();
+        captain.setTeamId(saved.getId());
+        captain.setUserId(me.getId());
+        teamMemberRepository.save(captain);
+
+        TeamPayload payload = new TeamPayload();
+        payload.id = saved.getId();
+        payload.name = saved.getName();
+        payload.score = 0;
+        payload.contestsPlayed = 0;
+        payload.members = List.of(new TeamMemberPayload(me.getId(), me.getName(), TEAM_CAPTAIN_ROLE));
+        return payload;
     }
 
     @PostMapping("/teams/{id}/invite")
+    @Transactional
     public void inviteTeamMember(@PathVariable Long id, @RequestBody Map<String, Long> body) {
-        TeamPayload team = teams.get(id);
-        if (team == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found");
+        User me = currentUser();
+        Team team = teamRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found"));
+        List<TeamMember> existingMembers = teamMemberRepository.findByTeamId(team.getId());
+        boolean isAdmin = SecurityUtils.isCurrentUserAdmin();
+        boolean isTeamCaptain = !existingMembers.isEmpty() && Objects.equals(existingMembers.get(0).getUserId(), me.getId());
+        if (!isAdmin && !isTeamCaptain) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the team captain or an admin can invite members");
         }
+
         Long userId = body == null ? null : body.get("userId");
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId required");
         }
 
-        User user = userRepository.findById(userId)
+        userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        boolean exists = team.members.stream().anyMatch(member -> Objects.equals(member.userId, userId));
+        boolean exists = existingMembers
+                .stream()
+                .anyMatch(member -> Objects.equals(member.getUserId(), userId));
         if (!exists) {
-            team.members.add(new TeamMemberPayload(user.getId(), user.getName(), TEAM_MEMBER_ROLE));
+            TeamMember member = new TeamMember();
+            member.setTeamId(team.getId());
+            member.setUserId(userId);
+            teamMemberRepository.save(member);
         }
     }
 
@@ -311,37 +550,71 @@ public class FrontendCompatibilityController {
         return (int) Math.max(0, Math.min(100, Math.round(value)));
     }
 
+    private List<String> inferRequiredTopics(Job job) {
+        String text = ((job.getTitle() != null ? job.getTitle() : "") + " "
+                + (job.getDescription() != null ? job.getDescription() : "") + " "
+                + (job.getEligibilityCriteria() != null ? job.getEligibilityCriteria() : "")).toLowerCase();
+
+        List<String> matched = new ArrayList<>();
+        if (text.contains("algorithm") || text.contains("dsa") || text.contains("competitive")) {
+            matched.add("Algorithms");
+        }
+        if (text.contains("data structure") || text.contains("sde") || text.contains("backend") || text.contains("software")) {
+            matched.add("Data Structures");
+        }
+        if (text.contains("system") || text.contains("distributed") || text.contains("architect") || text.contains("cloud")) {
+            matched.add("System Design");
+        }
+        if (text.contains("sql") || text.contains("database") || text.contains("mysql") || text.contains("data")) {
+            matched.add("Database");
+        }
+        if (text.contains("java") || text.contains("oop") || text.contains("object")) {
+            matched.add("OOP Concepts");
+        }
+        if (matched.isEmpty()) {
+            matched.add("Data Structures");
+            matched.add("Algorithms");
+            matched.add("Database");
+        }
+        return matched.stream().distinct().limit(3).toList();
+    }
+
+    private double computeTopicAverage(
+            List<String> topics,
+            int dataStructures,
+            int algorithms,
+            int systemDesign,
+            int database,
+            int oopConcepts) {
+        double sum = 0;
+        for (String topic : topics) {
+            sum += switch (topic) {
+                case "Data Structures" -> dataStructures;
+                case "Algorithms" -> algorithms;
+                case "System Design" -> systemDesign;
+                case "Database" -> database;
+                default -> oopConcepts;
+            };
+        }
+        return topics.isEmpty() ? 0 : sum / topics.size();
+    }
+
     private int companyMatch(double weightedTopicScore, int rating, double acceptancePercent) {
-        double ratingBoost = Math.max(0, rating - 1000) / 28.0;
-        double acceptanceBoost = acceptancePercent * 0.16;
+        double ratingBoost = Math.max(0, rating - 1000) / 30.0;
+        double acceptanceBoost = acceptancePercent * 0.15;
         return clampPercent(weightedTopicScore + ratingBoost + acceptanceBoost);
     }
 
     private void updateReviewFlagStatus(Long id, String status) {
-        ReviewFlagPayload flag = reviewFlags.get(id);
-        if (flag != null) {
-            flag.status = status;
+        ReviewFlag flag = reviewFlagRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review flag not found"));
+        flag.setStatus(status);
+        flag.setUpdatedAt(LocalDateTime.now());
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
+            userRepository.findByEmail(auth.getName()).ifPresent(u -> flag.setReviewerId(u.getId()));
         }
-    }
-
-    private void seedData() {
-        TeamPayload t1 = new TeamPayload();
-        t1.id = 1L;
-        t1.name = "Code Crushers";
-        t1.score = 4200;
-        t1.contestsPlayed = 8;
-        t1.members = new ArrayList<>();
-        t1.members.add(new TeamMemberPayload(1L, "Alex Chen", TEAM_CAPTAIN_ROLE));
-        teams.put(t1.id, t1);
-
-        reviewFlags.put(1L, new ReviewFlagPayload(1L, "PROBLEM", 3L, "Unclear problem statement", 15L, "GraphGuru", "OPEN", LocalDateTime.now().minusDays(1).toString()));
-        reviewFlags.put(2L, new ReviewFlagPayload(2L, "SUBMISSION", 101L, "Possible spam content", 12L, "AlgoQueen", STATUS_RESOLVED, LocalDateTime.now().minusDays(3).toString()));
-
-        suspiciousUsers.put(30L, new SuspiciousPayload(30L, "MultiAcct1", "Multiple accounts detected from same IP", "HIGH", LocalDateTime.now().minusHours(8).toString(), STATUS_INVESTIGATING));
-        suspiciousUsers.put(31L, new SuspiciousPayload(31L, "SpeedHacker", "Impossibly fast submissions", "CRITICAL", LocalDateTime.now().minusDays(1).toString(), STATUS_INVESTIGATING));
-
-        flaggedSubmissions.add(new FlaggedPayload(1L, 101L, 25L, "ShadyUser1", "Code similarity > 95%", "HIGH", "PENDING", LocalDateTime.now().minusHours(6).toString()));
-        flaggedSubmissions.add(new FlaggedPayload(2L, 102L, 26L, "QuickPaste", "Submission within 10 seconds", "MEDIUM", "PENDING", LocalDateTime.now().minusDays(1).toString()));
+        reviewFlagRepository.save(flag);
     }
 
     private static class FlaggedPayload {

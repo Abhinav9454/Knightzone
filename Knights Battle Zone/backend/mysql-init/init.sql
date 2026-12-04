@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS placement_tpo (
 CREATE TABLE IF NOT EXISTS placement_jobs (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   company_id BIGINT NOT NULL,
+  company_name VARCHAR(255) NULL,
   title VARCHAR(255) NOT NULL,
   description TEXT NULL,
   eligibility_criteria TEXT NULL,
@@ -79,10 +80,10 @@ CREATE TABLE IF NOT EXISTS placement_questions (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   test_id BIGINT NOT NULL,
   question_text TEXT NOT NULL,
-  option_a VARCHAR(512) NULL,
-  option_b VARCHAR(512) NULL,
-  option_c VARCHAR(512) NULL,
-  option_d VARCHAR(512) NULL,
+  optiona VARCHAR(512) NULL,
+  optionb VARCHAR(512) NULL,
+  optionc VARCHAR(512) NULL,
+  optiond VARCHAR(512) NULL,
   correct_option VARCHAR(8) NULL,
   marks INT NULL
 );

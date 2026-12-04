@@ -58,17 +58,40 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public List<ClubSummaryDTO> listClubs(String email) {
-        User current = getCurrentUser(email);
-        Set<Long> memberClubIds = clubMemberRepository.findByUserId(current.getId()).stream()
-                .map(cm -> cm.getClub().getId())
-                .collect(Collectors.toSet());
+        User current = findCurrentUserOptional(email).orElse(null);
+        Map<Long, ClubMember> membershipByClubId = new HashMap<>();
+        List<Club> visibleClubs;
+        if (current != null) {
+            for (ClubMember cm : clubMemberRepository.findByUserId(current.getId())) {
+                if (cm.getClub() != null && cm.getClub().getId() != null) {
+                    membershipByClubId.put(cm.getClub().getId(), cm);
+                }
+            }
+            visibleClubs = clubRepository.findAll().stream()
+                    .filter(club -> club.getVisibility() == ClubVisibility.PUBLIC
+                            || membershipByClubId.containsKey(club.getId()))
+                    .toList();
+        } else {
+            visibleClubs = clubRepository.findByVisibility(ClubVisibility.PUBLIC);
+        }
 
-        return clubRepository.findAll().stream()
-                .filter(club -> club.getVisibility() == ClubVisibility.PUBLIC || memberClubIds.contains(club.getId()))
+        if (visibleClubs.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> clubIds = visibleClubs.stream().map(Club::getId).toList();
+        Map<Long, Long> memberCounts = new HashMap<>();
+        for (Object[] row : clubMemberRepository.countMembersByClubIds(clubIds)) {
+            if (row != null && row.length >= 2 && row[0] instanceof Long cid && row[1] instanceof Number cnt) {
+                memberCounts.put(cid, cnt.longValue());
+            }
+        }
+
+        return visibleClubs.stream()
                 .map(club -> {
-                    ClubMember membership = clubMemberRepository.findByClubIdAndUserId(club.getId(), current.getId())
-                            .orElse(null);
-                    return toSummary(club, membership);
+                    ClubMember membership = membershipByClubId.get(club.getId());
+                    long count = memberCounts.getOrDefault(club.getId(), 0L);
+                    return toSummary(club, membership, count);
                 })
                 .sorted(Comparator.comparing(ClubSummaryDTO::memberCount).reversed())
                 .toList();
@@ -76,13 +99,15 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public ClubDetailDTO getClub(Long clubId, String email) {
-        User current = getCurrentUser(email);
+        User current = findCurrentUserOptional(email).orElse(null);
         Club club = getClubOrThrow(clubId);
-        ClubMember membership = clubMemberRepository.findByClubIdAndUserId(clubId, current.getId()).orElse(null);
+        ClubMember membership = current == null
+                ? null
+                : clubMemberRepository.findByClubIdAndUserId(clubId, current.getId()).orElse(null);
 
         if (club.getVisibility() == ClubVisibility.PRIVATE
-                && membership == null
-                && !club.getOwner().getId().equals(current.getId())) {
+                && (current == null
+                || (membership == null && !club.getOwner().getId().equals(current.getId())))) {
             throw new ResponseStatusException(FORBIDDEN, "Private club access denied");
         }
 
@@ -149,8 +174,8 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public List<ClubChallengeDTO> getChallenges(Long clubId, String email) {
-        User current = getCurrentUser(email);
-        ensureReadable(clubId, current.getId());
+        User current = findCurrentUserOptional(email).orElse(null);
+        ensureReadable(clubId, current != null ? current.getId() : null);
         return clubChallengeRepository.findByClubIdOrderByStartsAtDesc(clubId).stream()
                 .map(this::toChallenge)
                 .toList();
@@ -186,8 +211,8 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public List<ClubRankingEntryDTO> getRankings(Long clubId, String email) {
-        User current = getCurrentUser(email);
-        ensureReadable(clubId, current.getId());
+        User current = findCurrentUserOptional(email).orElse(null);
+        ensureReadable(clubId, current != null ? current.getId() : null);
 
         List<ClubMember> members = clubMemberRepository.findByClubId(clubId);
         List<ClubChallengeAttempt> attempts = clubChallengeAttemptRepository.findByChallengeClubId(clubId);
@@ -225,8 +250,8 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public List<ClubPostDTO> getPosts(Long clubId, String email) {
-        User current = getCurrentUser(email);
-        ensureReadable(clubId, current.getId());
+        User current = findCurrentUserOptional(email).orElse(null);
+        ensureReadable(clubId, current != null ? current.getId() : null);
         return clubPostRepository.findByClubIdAndDeletedFalseOrderByCreatedAtDesc(clubId).stream()
                 .map(this::toPost)
                 .toList();
@@ -270,8 +295,8 @@ public class ClubService {
 
     @Transactional(readOnly = true)
     public List<ClubMessageDTO> getMessages(Long clubId, String email) {
-        User current = getCurrentUser(email);
-        ensureReadable(clubId, current.getId());
+        User current = findCurrentUserOptional(email).orElse(null);
+        ensureReadable(clubId, current != null ? current.getId() : null);
         return clubMessageRepository.findTop200ByClubIdAndDeletedFalseOrderByCreatedAtDesc(clubId).stream()
                 .sorted(Comparator.comparing(ClubMessage::getCreatedAt))
                 .map(this::toMessage)
@@ -333,8 +358,15 @@ public class ClubService {
         emitUpdate(clubId, "MEMBER_MUTED", target.getUser().getName() + " was muted");
     }
 
+    private Optional<User> findCurrentUserOptional(String email) {
+        if (email == null || email.isBlank() || "anonymousUser".equalsIgnoreCase(email.trim())) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmailIgnoreCase(email.trim());
+    }
+
     private User getCurrentUser(String email) {
-        return userRepository.findByEmailIgnoreCase(email)
+        return findCurrentUserOptional(email)
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "User not found"));
     }
 
@@ -350,7 +382,13 @@ public class ClubService {
 
     private void ensureReadable(Long clubId, Long userId) {
         Club club = getClubOrThrow(clubId);
-        if (club.getVisibility() == ClubVisibility.PUBLIC || club.getOwner().getId().equals(userId)) {
+        if (club.getVisibility() == ClubVisibility.PUBLIC) {
+            return;
+        }
+        if (userId == null) {
+            throw new ResponseStatusException(FORBIDDEN, "Private club access denied");
+        }
+        if (club.getOwner().getId().equals(userId)) {
             return;
         }
         clubMemberRepository.findByClubIdAndUserId(clubId, userId)
@@ -375,13 +413,13 @@ public class ClubService {
         return Math.round(points * 100.0) / 100.0;
     }
 
-    private ClubSummaryDTO toSummary(Club club, ClubMember membership) {
+    private ClubSummaryDTO toSummary(Club club, ClubMember membership, long memberCount) {
         return new ClubSummaryDTO(
                 club.getId(),
                 club.getName(),
                 club.getDescription(),
                 club.getVisibility(),
-                clubMemberRepository.countByClubId(club.getId()),
+                memberCount,
                 membership != null,
                 membership != null ? membership.getRole() : null
         );

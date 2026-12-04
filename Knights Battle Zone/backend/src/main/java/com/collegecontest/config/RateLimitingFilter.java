@@ -299,9 +299,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.isBlank()) {
             String[] forwardedIps = forwardedFor.split(",");
-            if (forwardedIps.length > 0) {
-                String candidate = forwardedIps[0].trim();
-                if (!candidate.isBlank()) {
+            for (int i = forwardedIps.length - 1; i >= 0; i--) {
+                String candidate = forwardedIps[i].trim();
+                if (!candidate.isBlank() && !isTrustedProxy(candidate)) {
                     return candidate;
                 }
             }

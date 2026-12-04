@@ -4,8 +4,8 @@ spring:
       on-profile: dev
 
   datasource:
-    url: ${DEV_DB_URL:jdbc:mysql://localhost:3306/contestdb?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
-    username: ${DEV_DB_USER:contestuser}
+    url: ${DEV_DB_URL:jdbc:mysql://127.0.0.1:3306/KBZ?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
+    username: ${DEV_DB_USER:KBZ}
     password: ${DEV_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 

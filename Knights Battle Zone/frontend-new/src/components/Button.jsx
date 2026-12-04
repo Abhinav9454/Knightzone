@@ -10,21 +10,22 @@ export default function Button({
   disabled = false,
 }) {
   const baseStyles =
-    "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold transition-all duration-200 focus:outline-none focus:ring-4 disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626] disabled:cursor-not-allowed disabled:opacity-50";
 
   const variants = {
     primary:
-      "bg-[#c5ff55] text-[#14170f] font-black uppercase tracking-wider hover:bg-[#d5ff83] focus:ring-[#c5ff55]/30 shadow-md shadow-[#c5ff55]/20",
+      "bg-[#E5322D] text-white hover:bg-[#D32F2F] shadow-sm shadow-[#E5322D]/20",
     secondary:
-      "border border-white/15 bg-white/5 text-white hover:bg-white/10 focus:ring-white/20",
+      "border border-[#E5E7EB] bg-white text-[#0A0E1A] hover:bg-[#F8FAFC] hover:border-[#CBD5E1] shadow-2xs",
     dark:
-      "bg-[#161a14] border border-white/10 text-white hover:bg-white/5 focus:ring-white/10",
+      "bg-[#0A0E1A] text-white hover:bg-[#1E293B] shadow-sm",
     outline:
-      "border border-[#c5ff55]/50 text-[#c5ff55] hover:bg-[#c5ff55]/10 focus:ring-[#c5ff55]/20",
+      "border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D] hover:bg-[#FEE2E2]",
+    teal:
+      "bg-[#0F766E] text-white hover:bg-[#0D655E] shadow-sm",
   };
 
-  const classes =
-    `${baseStyles} ${variants[variant] || variants.primary} ${className}`;
+  const classes = `${baseStyles} ${variants[variant] || variants.primary} ${className}`;
 
   if (to) {
     return (

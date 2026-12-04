@@ -20,7 +20,7 @@ public class TeamCoordinationFlag {
     private Long contestId;
 
     @Lob
-    @Column(name = "user_ids")
+    @Column(name = "user_ids", columnDefinition = "LONGTEXT")
     private String userIdsJson; // store as JSON array of user ids
 
     @Column(name = "reason")

@@ -29,7 +29,7 @@ public class ReviewFlag {
     private Long reviewerId;
 
     @Lob
-    @Column(name = "notes")
+    @Column(name = "notes", columnDefinition = "LONGTEXT")
     private String notes;
 
     @Column(name = "created_at")

@@ -24,4 +24,8 @@ public class RegistrationRequest {
     @Size(min = 6)
     @Schema(description = "Password")
     private String password;
+
+    @Size(max = 160)
+    @Schema(description = "Optional college or organization name")
+    private String college;
 }

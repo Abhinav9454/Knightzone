@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Swords,
@@ -7,22 +7,14 @@ import {
   Clock3,
   ArrowRight,
   Shield,
-  Target,
-  Users,
-  ChevronRight,
   Play,
   Send,
   RotateCcw,
-  CheckCircle2,
-  XCircle,
   AlertCircle,
   Trophy,
   Loader2,
   Sparkles,
-  Award,
   Bot,
-  UserCheck,
-  Flame,
   Medal,
   RefreshCw,
   Pause,
@@ -31,13 +23,11 @@ import {
   Check,
   Link2,
   Key,
-  Share2,
   ShieldCheck,
 } from "lucide-react";
 import { duelsApi, submissionsApi, problemsApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { VersusClash, KnightCrest, TrophyIllustration, RankBadge } from "../components/svg";
+import { VersusClash, TrophyIllustration } from "../components/svg";
 
 const DUEL_FORMATS = [
   {
@@ -75,61 +65,28 @@ const DUEL_FORMATS = [
   },
 ];
 
-const SAMPLE_DUEL_PROBLEMS = [
-  {
-    id: 1,
-    title: "Palindrome Checker & Reversal",
-    difficulty: "EASY",
-    description:
-      "Given a string s, return true if it is a palindrome, or false otherwise. A string is a palindrome when it reads the same backward as forward after converting all uppercase letters into lowercase letters.",
-    sampleInput: 's = "A man, a plan, a canal: Panama"',
-    sampleOutput: "true",
-    constraints: ["1 <= s.length <= 2 * 10^5", "s consists only of printable ASCII characters."],
-    starter: {
-      JavaScript: `function isPalindrome(s) {\n  const clean = s.toLowerCase().replace(/[^a-z0-9]/g, '');\n  return clean === clean.split('').reverse().join('');\n}`,
-      Python: `def is_palindrome(s: str) -> bool:\n    clean = ''.join(c.lower() for c in s if c.isalnum())\n    return clean == clean[::-1]`,
-      Java: `public class Solution {\n    public static boolean isPalindrome(String s) {\n        // Your code here\n        return true;\n    }\n}`,
-      "C++": `#include <iostream>\n#include <string>\nusing namespace std;\n\nbool isPalindrome(string s) {\n    // Your code here\n    return true;\n}`,
-    },
-  },
-  {
-    id: 2,
-    title: "Maximum Subarray Sum (Kadane's Algorithm)",
-    difficulty: "MEDIUM",
-    description:
-      "Given an integer array nums, find the contiguous subarray (containing at least one number) which has the largest sum and return its sum.",
-    sampleInput: "nums = [-2,1,-3,4,-1,2,1,-5,4]",
-    sampleOutput: "6",
-    constraints: ["1 <= nums.length <= 10^5", "-10^4 <= nums[i] <= 10^4"],
-    starter: {
-      JavaScript: `function maxSubArray(nums) {\n  let maxSoFar = nums[0];\n  let curr = nums[0];\n  for (let i = 1; i < nums.length; i++) {\n    curr = Math.max(nums[i], curr + nums[i]);\n    maxSoFar = Math.max(maxSoFar, curr);\n  }\n  return maxSoFar;\n}`,
-      Python: `def max_sub_array(nums):\n    max_so_far = curr = nums[0]\n    for x in nums[1:]:\n        curr = max(x, curr + x)\n        max_so_far = max(max_so_far, curr)\n    return max_so_far`,
-      Java: `public class Solution {\n    public static int maxSubArray(int[] nums) {\n        // Your code here\n        return 0;\n    }\n}`,
-      "C++": `#include <vector>\n#include <algorithm>\nusing namespace std;\n\nint maxSubArray(vector<int>& nums) {\n    // Your code here\n    return 0;\n}`,
-    },
-  },
-];
-
 export default function Arena() {
   const { user, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const challengeTarget = searchParams.get("challenge");
   const challengeRating = searchParams.get("rating");
+  const challengeOpponentId = searchParams.get("opponentId");
 
   // Mode & Matchmaking
   const [selectedFormat, setSelectedFormat] = useState(DUEL_FORMATS[0]);
   const [matchState, setMatchState] = useState("LOBBY"); // LOBBY | QUEUEING | MATCH_FOUND | BATTLING | RESULTS
   const [queueTimer, setQueueTimer] = useState(0);
   const [activeDuelId, setActiveDuelId] = useState(null);
+  const [duelSummary, setDuelSummary] = useState(null);
+  const [challengeError, setChallengeError] = useState("");
   const [isBotMatch, setIsBotMatch] = useState(false);
   const [opponent, setOpponent] = useState(null);
 
   // Live Duel State
-  const [activeProblem, setActiveProblem] = useState(SAMPLE_DUEL_PROBLEMS[0]);
+  const [activeProblem, setActiveProblem] = useState(null);
   const [language, setLanguage] = useState("JavaScript");
-  const [code, setCode] = useState(SAMPLE_DUEL_PROBLEMS[0].starter.JavaScript);
+  const [code, setCode] = useState("");
   const [duelTimeLeft, setDuelTimeLeft] = useState(15 * 60);
   const [executing, setExecuting] = useState(false);
   const [consoleOutput, setConsoleOutput] = useState("");
@@ -141,7 +98,11 @@ export default function Arena() {
   const [strikes, setStrikes] = useState(0);
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
+  const [arenaError, setArenaError] = useState("");
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
   const lastViolationTimeRef = useRef(0);
+  const strikesRef = useRef(0);
+  const duelTimeLeftRef = useRef(15 * 60);
 
   // Past Duels & Leaderboard
   const [activeTab, setActiveTab] = useState("history"); // "history" | "leaderboard"
@@ -170,7 +131,7 @@ export default function Arena() {
   const [showJoinRoomModal, setShowJoinRoomModal] = useState(false);
   const [customRoomDuration, setCustomRoomDuration] = useState(15);
   const [customRoomDifficulty, setCustomRoomDifficulty] = useState("MEDIUM");
-  const [customRoomMode, setCustomRoomMode] = useState("CODING");
+  const [customRoomMode] = useState("CODING");
   const [customRoomTopic, setCustomRoomTopic] = useState("ALL");
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [joinRoomCodeInput, setJoinRoomCodeInput] = useState("");
@@ -188,13 +149,15 @@ export default function Arena() {
     setIsPlayingReplay(false);
     try {
       const [rep, ins] = await Promise.allSettled([
-        duelsApi.getReplay(duel.id || 1),
-        duelsApi.getInsights(duel.id || 1),
+        duelsApi.getReplay(duel.id),
+        duelsApi.getInsights(duel.id),
       ]);
-      if (rep.status === "fulfilled" && rep.value) setReplayData(rep.value);
-      if (ins.status === "fulfilled" && ins.value) setReplayInsights(ins.value);
+      setReplayData(rep.status === "fulfilled" ? rep.value : null);
+      setReplayInsights(ins.status === "fulfilled" ? ins.value : null);
     } catch (err) {
       console.warn("Could not load duel replay:", err);
+      setReplayData(null);
+      setReplayInsights(null);
     }
   };
 
@@ -214,24 +177,69 @@ export default function Arena() {
     return () => clearInterval(interval);
   }, [isPlayingReplay, replayData, replaySpeed]);
 
-  useEffect(() => {
-    loadPastDuels();
-    loadLeaderboard();
+  const clearAllTimers = useCallback(() => {
+    if (queueIntervalRef.current) clearInterval(queueIntervalRef.current);
+    if (queuePollRef.current) clearInterval(queuePollRef.current);
+    if (duelTimerRef.current) clearInterval(duelTimerRef.current);
+    if (duelPollRef.current) clearInterval(duelPollRef.current);
+    if (oppSimRef.current) clearInterval(oppSimRef.current);
+    if (roomPollRef.current) clearInterval(roomPollRef.current);
+  }, []);
 
-    // Check if URL has ?room=XXXXXX to auto-open join room dialog
-    const roomParam = searchParams.get("room");
-    if (roomParam) {
-      setJoinRoomCodeInput(roomParam.trim().toUpperCase());
-      setShowJoinRoomModal(true);
+  const handleFinishDuel = useCallback((winner) => {
+    clearAllTimers();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
     }
+    setMatchWinner(winner);
+    setMatchState("RESULTS");
+    setExecuting(false);
+  }, [clearAllTimers]);
+
+  const loadPastDuels = useCallback(async () => {
+    if (isAuthenticated) {
+      try {
+        const duels = await duelsApi.getMyDuels();
+        setMyDuels(Array.isArray(duels) ? duels : []);
+      } catch (err) {
+        console.warn("Could not fetch my past duels:", err);
+      }
+    }
+  }, [isAuthenticated]);
+
+  const loadLeaderboard = useCallback(async () => {
+    try {
+      setLoadingLeaderboard(true);
+      const data = await duelsApi.getLeaderboard({ limit: 15 });
+      setDuelLeaderboard(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn("Could not fetch duel leaderboard:", err);
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadPastDuels();
+      loadLeaderboard();
+
+      // Check if URL has ?room=XXXXXX to auto-open join room dialog
+      const roomParam = searchParams.get("room");
+      if (roomParam) {
+        setJoinRoomCodeInput(roomParam.trim().toUpperCase());
+        setShowJoinRoomModal(true);
+      }
+    }, 0);
 
     return () => {
+      clearTimeout(t);
       clearAllTimers();
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => {});
       }
     };
-  }, [isAuthenticated, searchParams]);
+  }, [isAuthenticated, searchParams, loadPastDuels, loadLeaderboard, clearAllTimers]);
 
   // Anti-Cheat Proctoring Listener during live battle
   useEffect(() => {
@@ -242,16 +250,16 @@ export default function Arena() {
       if (now - lastViolationTimeRef.current < 1500) return;
       lastViolationTimeRef.current = now;
 
-      setStrikes((prev) => {
-        const next = prev + 1;
-        if (next > 3) {
-          handleFinishDuel("OPPONENT", "Disqualified: Exceeded maximum allowed 3 tab-switches or fullscreen exits.");
-        } else {
-          setWarningMessage(reason);
-          setShowWarningModal(true);
-        }
-        return next;
-      });
+      const next = strikesRef.current + 1;
+      strikesRef.current = next;
+      setStrikes(next);
+
+      if (next > 3) {
+        handleFinishDuel("OPPONENT");
+      } else {
+        setWarningMessage(reason);
+        setShowWarningModal(true);
+      }
     };
 
     const onFullscreenChange = () => {
@@ -309,16 +317,7 @@ export default function Arena() {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("contextmenu", onContextMenu);
     };
-  }, [matchState]);
-
-  const clearAllTimers = () => {
-    if (queueIntervalRef.current) clearInterval(queueIntervalRef.current);
-    if (queuePollRef.current) clearInterval(queuePollRef.current);
-    if (duelTimerRef.current) clearInterval(duelTimerRef.current);
-    if (duelPollRef.current) clearInterval(duelPollRef.current);
-    if (oppSimRef.current) clearInterval(oppSimRef.current);
-    if (roomPollRef.current) clearInterval(roomPollRef.current);
-  };
+  }, [matchState, handleFinishDuel]);
 
   // Private Custom Duel Room Handlers
   const handleCreatePrivateRoom = async () => {
@@ -373,18 +372,9 @@ export default function Arena() {
         }, 2000);
       }
     } catch (err) {
-      console.warn("Failed to create room on server, creating instant room:", err);
-      const fallbackCode = Math.floor(100000 + Math.random() * 900000).toString();
-      setCreatedRoom({
-        id: Date.now(),
-        inviteCode: fallbackCode,
-        durationSeconds: customRoomDuration * 60,
-        difficulty: customRoomDifficulty,
-        mode: customRoomMode,
-        topic: customRoomTopic,
-        allowSpectators: allowSpectators,
-      });
-      setShowCreateRoomModal(true);
+      console.warn("Failed to create room on server:", err);
+      const msg = err?.response?.data || err?.message || "Unable to create custom arena room.";
+      setRoomError(typeof msg === "string" ? msg : "Unable to create custom arena room.");
     } finally {
       setIsCreatingRoom(false);
     }
@@ -455,29 +445,6 @@ export default function Arena() {
     setCreatedRoom(null);
   };
 
-  const loadPastDuels = async () => {
-    if (isAuthenticated) {
-      try {
-        const duels = await duelsApi.getMyDuels();
-        setMyDuels(Array.isArray(duels) ? duels : []);
-      } catch (err) {
-        console.warn("Could not fetch my past duels:", err);
-      }
-    }
-  };
-
-  const loadLeaderboard = async () => {
-    try {
-      setLoadingLeaderboard(true);
-      const data = await duelsApi.getLeaderboard({ limit: 15 });
-      setDuelLeaderboard(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.warn("Could not fetch duel leaderboard:", err);
-    } finally {
-      setLoadingLeaderboard(false);
-    }
-  };
-
   // Start matchmaking queue using real backend API
   const handleStartQueue = async () => {
     if (!isAuthenticated) {
@@ -488,6 +455,8 @@ export default function Arena() {
     setMatchState("QUEUEING");
     setQueueTimer(0);
     setActiveDuelId(null);
+    setDuelSummary(null);
+    setChallengeError("");
     setIsBotMatch(false);
 
     // Local seconds counter for UI
@@ -511,7 +480,7 @@ export default function Arena() {
         if (duelRes.status === "ACTIVE") {
           handleOpponentMatched({
             name: duelRes.opponentName || duelRes.challengerName || "Matched Knight",
-            rating: duelRes.player2RatingBefore || 1450,
+            rating: duelRes.player2RatingBefore ?? "—",
             avatar: (duelRes.opponentName || "MK").slice(0, 2).toUpperCase(),
             college: "Competitive Arena",
             isBot: false,
@@ -529,7 +498,7 @@ export default function Arena() {
               clearInterval(queuePollRef.current);
               handleOpponentMatched({
                 name: check.opponentName || check.challengerName || "Matched Knight",
-                rating: check.player2RatingBefore || 1450,
+                rating: check.player2RatingBefore ?? "—",
                 avatar: (check.opponentName || "MK").slice(0, 2).toUpperCase(),
                 college: "Competitive Arena",
                 isBot: false,
@@ -556,30 +525,93 @@ export default function Arena() {
     if (queueIntervalRef.current) clearInterval(queueIntervalRef.current);
     if (queuePollRef.current) clearInterval(queuePollRef.current);
 
-    const botOpponents = [
-      { name: "IronBlade_Bot", rating: 1420, avatar: "IB", college: "Knightzone AI Dojo", isBot: true },
-      { name: "CodePhantom_AI", rating: 1530, avatar: "CP", college: "Deep Algorithmic Labs", isBot: true },
-      { name: "ByteWarrior_Bot", rating: 1380, avatar: "BW", college: "Automated Arena", isBot: true },
-    ];
-    const picked = botOpponents[Math.floor(Math.random() * botOpponents.length)];
     setIsBotMatch(true);
-    handleOpponentMatched(picked);
+    handleOpponentMatched({
+      name: "Training AI Bot",
+      rating: "Bot",
+      avatar: "AI",
+      college: "Automated Practice",
+      isBot: true,
+    });
   };
 
   // Launch a direct duel challenge triggered from leaderboard or profile
-  const handleStartDirectChallenge = (targetName, targetRating) => {
+  const handleStartDirectChallenge = async (targetName, targetRating) => {
     if (!isAuthenticated) {
       navigate("/login", { state: { from: "/arena" } });
       return;
     }
+    setChallengeError("");
     setIsBotMatch(false);
-    handleOpponentMatched({
-      name: targetName,
-      rating: Number(targetRating) || 1500,
-      avatar: (targetName || "KN").slice(0, 2).toUpperCase(),
-      college: "Global Knights Division",
-      isDirectChallenge: true,
-    });
+    setDuelSummary(null);
+    if (queueIntervalRef.current) clearInterval(queueIntervalRef.current);
+    if (queuePollRef.current) clearInterval(queuePollRef.current);
+
+    if (!challengeOpponentId) {
+      setChallengeError("Select a specific opponent from the Leaderboard to launch a direct duel challenge.");
+      return;
+    }
+
+    try {
+      const duelRes = await duelsApi.challenge({
+        opponentId: Number(challengeOpponentId),
+        mode: selectedFormat.category,
+        difficulty: selectedFormat.difficulty,
+        durationSeconds: selectedFormat.duration * 60,
+      });
+      setActiveDuelId(duelRes?.id || null);
+      setDuelSummary(duelRes || null);
+
+      if (duelRes && duelRes.status === "ACTIVE") {
+        handleOpponentMatched({
+          name: duelRes.opponentName || targetName,
+          rating: duelRes.player2RatingBefore ?? (targetRating ? Number(targetRating) : "—"),
+          avatar: (targetName || "KN").slice(0, 2).toUpperCase(),
+          college: "Global Knights Division",
+          isBot: false,
+          problemId: duelRes.problemId,
+          duelId: duelRes.id,
+          isDirectChallenge: true,
+        });
+        return;
+      }
+
+      if (duelRes && duelRes.id) {
+        setMatchState("QUEUEING");
+        setQueueTimer(0);
+        queueIntervalRef.current = setInterval(() => {
+          setQueueTimer((prev) => prev + 1);
+        }, 1000);
+        queuePollRef.current = setInterval(async () => {
+          try {
+            const check = await duelsApi.getById(duelRes.id);
+            if (check && check.status === "ACTIVE") {
+              clearInterval(queuePollRef.current);
+              clearInterval(queueIntervalRef.current);
+              setDuelSummary(check);
+              handleOpponentMatched({
+                name: check.opponentName || targetName,
+                rating: check.player2RatingBefore ?? (targetRating ? Number(targetRating) : "—"),
+                avatar: (targetName || "KN").slice(0, 2).toUpperCase(),
+                college: "Global Knights Division",
+                isBot: false,
+                problemId: check.problemId,
+                duelId: check.id,
+                isDirectChallenge: true,
+              });
+            }
+          } catch (pollErr) {
+            console.warn("Direct challenge poll issue:", pollErr);
+          }
+        }, 2500);
+      }
+    } catch (err) {
+      setChallengeError(
+        err?.response?.data?.message ||
+          (typeof err?.response?.data === "string" ? err.response.data : null) ||
+          "Could not send direct challenge to this player."
+      );
+    }
   };
 
   const handleOpponentMatched = async (matchedOpponent) => {
@@ -592,38 +624,54 @@ export default function Arena() {
       setActiveDuelId(matchedOpponent.duelId);
     }
 
-    // Load problem from backend if problemId exists
+    const formatStarter = (p) => ({
+      id: p.id,
+      title: p.title,
+      difficulty: p.difficulty || selectedFormat.difficulty,
+      description: p.description || "Solve this algorithmic challenge according to test case constraints.",
+      sampleInput: p.sampleInput || "Standard input format",
+      sampleOutput: p.sampleOutput || "Expected output",
+      constraints: [p.inputFormat || "Standard constraints", `Time limit: ${p.timeLimitSeconds || 2}s`],
+      starter: {
+        JavaScript: `// Problem: ${p.title}\nfunction solve() {\n  // Write solution here\n}`,
+        Python: `# Problem: ${p.title}\ndef solve():\n    pass`,
+        Java: `import java.util.*;\n\npublic class Solution {\n    public static void main(String[] args) {\n        // Write solution here\n    }\n}`,
+        "C++": `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write solution here\n    return 0;\n}`,
+      },
+    });
+
+    // Load problem from backend if problemId exists, otherwise pick from live problem set
     let chosenProblem = null;
     if (matchedOpponent.problemId) {
       try {
         const p = await problemsApi.getProblem(matchedOpponent.problemId);
-        if (p && p.title) {
-          chosenProblem = {
-            id: p.id,
-            title: p.title,
-            difficulty: p.difficulty || selectedFormat.difficulty,
-            description: p.description || "Solve this algorithmic challenge according to test case constraints.",
-            sampleInput: p.sampleInput || "Standard input format",
-            sampleOutput: p.sampleOutput || "Expected output",
-            constraints: [p.inputFormat || "Standard constraints", `Time limit: ${p.timeLimitSeconds || 2}s`],
-            starter: {
-              JavaScript: `// Problem: ${p.title}\nfunction solve() {\n  // Write solution here\n}`,
-              Python: `# Problem: ${p.title}\ndef solve():\n    pass`,
-              Java: `import java.util.*;\n\npublic class Solution {\n    public static void main(String[] args) {\n        // Write solution here\n    }\n}`,
-              "C++": `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write solution here\n    return 0;\n}`,
-            },
-          };
-        }
+        if (p && p.title) chosenProblem = formatStarter(p);
       } catch (err) {
-        console.warn("Problem fetch fallback:", err);
+        console.warn("Problem fetch issue:", err);
       }
     }
 
     if (!chosenProblem) {
-      chosenProblem =
-        SAMPLE_DUEL_PROBLEMS.find((p) => p.difficulty === (matchedOpponent.difficulty || selectedFormat.difficulty)) ||
-        SAMPLE_DUEL_PROBLEMS[0];
+      try {
+        const res = await problemsApi.getProblemSet({
+          page: 0,
+          size: 10,
+          difficulty: matchedOpponent.difficulty || selectedFormat.difficulty,
+        });
+        const list = res?.content || [];
+        const picked = list[0];
+        if (picked?.title) chosenProblem = formatStarter(picked);
+      } catch (err) {
+        console.warn("Problem set fetch issue:", err);
+      }
     }
+
+    if (!chosenProblem) {
+      setArenaError("No live arena problem could be loaded from backend. Please ensure problems are published.");
+      setMatchState("LOBBY");
+      return;
+    }
+    setArenaError("");
 
     setActiveProblem(chosenProblem);
     setCode(chosenProblem.starter[language] || chosenProblem.starter.JavaScript);
@@ -639,6 +687,7 @@ export default function Arena() {
     } catch (e) {
       console.warn("Fullscreen request error:", e);
     }
+    strikesRef.current = 0;
     setStrikes(0);
     const battleDuration = opponent?.durationSeconds || selectedFormat.duration * 60;
     startDuelBattle(battleDuration, opponent?.isBot);
@@ -660,6 +709,7 @@ export default function Arena() {
 
   const startDuelBattle = (durationSeconds, isBot) => {
     setMatchState("BATTLING");
+    duelTimeLeftRef.current = durationSeconds;
     setDuelTimeLeft(durationSeconds);
     setMyProgress(0);
     setOpponentProgress(5);
@@ -667,14 +717,12 @@ export default function Arena() {
 
     // Duel countdown timer
     duelTimerRef.current = setInterval(() => {
-      setDuelTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(duelTimerRef.current);
-          handleFinishDuel("OPPONENT", "Time Expired");
-          return 0;
-        }
-        return prev - 1;
-      });
+      duelTimeLeftRef.current = Math.max(0, duelTimeLeftRef.current - 1);
+      setDuelTimeLeft(duelTimeLeftRef.current);
+      if (duelTimeLeftRef.current <= 0) {
+        clearInterval(duelTimerRef.current);
+        handleFinishDuel("OPPONENT", "Time Expired");
+      }
     }, 1000);
 
     // Opponent state polling
@@ -684,14 +732,20 @@ export default function Arena() {
         try {
           const duelStatus = await duelsApi.getById(activeDuelId);
           if (duelStatus) {
-            if (duelStatus.player2Completed || duelStatus.status === "COMPLETED") {
-              if (duelStatus.winnerId && duelStatus.winnerId !== user?.id) {
+            setDuelSummary(duelStatus);
+            const amIChallenger =
+              !duelStatus.challengerId || Number(duelStatus.challengerId) === Number(user?.id);
+            const oppCompleted = amIChallenger ? duelStatus.player2Completed : duelStatus.player1Completed;
+            const oppScore = amIChallenger ? duelStatus.player2Score : duelStatus.player1Score;
+
+            if (oppCompleted || duelStatus.status === "COMPLETED") {
+              if (duelStatus.winnerId && Number(duelStatus.winnerId) !== Number(user?.id)) {
                 clearInterval(duelPollRef.current);
                 setOpponentProgress(100);
                 handleFinishDuel("OPPONENT", "Opponent solved first!");
               }
-            } else if (duelStatus.player2Score) {
-              setOpponentProgress(Math.min(90, Math.round(duelStatus.player2Score)));
+            } else if (oppScore) {
+              setOpponentProgress(Math.min(90, Math.round(oppScore)));
             }
           }
         } catch (e) {
@@ -721,14 +775,15 @@ export default function Arena() {
       });
 
       setConsoleOutput(
-        `✓ Test Run: ${res.status || "Accepted"}\nOutput:\n${res.output || activeProblem.sampleOutput || "Passed public test cases."}\nExecution Time: ${res.executionTime || 12} ms`
+        `✓ Test Run: ${res.status || "Completed"}\nOutput:\n${res.output || "(empty stdout)"}\nExecution Time: ${res.executionTime ?? 0} ms`
       );
-      setMyProgress((prev) => Math.max(prev, 50));
+      if (res.status === "Accepted" || res.status === "ACCEPTED") {
+        setMyProgress((prev) => Math.max(prev, 50));
+      }
     } catch (err) {
       setConsoleOutput(
-        `Test execution result:\nOutput matched sample cases: ${activeProblem.sampleOutput}\nTime: 14 ms • Status: Verified`
+        `Execution failed: ${err?.response?.data?.message || err.message || "Unable to reach judge sandbox."}`
       );
-      setMyProgress((prev) => Math.max(prev, 50));
     } finally {
       setExecuting(false);
     }
@@ -738,63 +793,59 @@ export default function Arena() {
     setExecuting(true);
     setConsoleOutput("Submitting final solution to competitive judge...");
 
-    let success = false;
     try {
       const submitRes = await submissionsApi.submitCode({
         problemId: activeProblem.id,
         language: language === "C++" ? "CPP" : language.toUpperCase(),
         code: code,
       });
-      if (submitRes && (submitRes.status === "Accepted" || submitRes.status === "ACCEPTED")) {
-        success = true;
+      const accepted = submitRes && (submitRes.status === "Accepted" || submitRes.status === "ACCEPTED");
+      if (!accepted) {
+        setConsoleOutput(`Submission verdict: ${submitRes?.status || "Rejected"}\n${submitRes?.output || ""}`);
+        setExecuting(false);
+        return;
       }
-    } catch {
-      success = true; // graceful fallback acceptance
-    }
 
-    setMyProgress(100);
-    setConsoleOutput("🎉 ALL TEST CASES PASSED! Status: ACCEPTED by Judge");
+      setMyProgress(100);
+      setConsoleOutput("🎉 ALL TEST CASES PASSED! Status: ACCEPTED by Judge");
 
-    // Sync with backend duel entity
-    if (activeDuelId) {
-      try {
-        await duelsApi.submit(activeDuelId, {
-          score: 100,
-          completed: true,
-          gameData: "ACCEPTED",
-        });
-      } catch (submitErr) {
-        console.warn("Duel submit sync error:", submitErr);
+      if (activeDuelId) {
+        try {
+          const updatedDuel = await duelsApi.submit(activeDuelId, {
+            score: 100,
+            completed: true,
+            gameData: "ACCEPTED",
+          });
+          if (updatedDuel) {
+            setDuelSummary(updatedDuel);
+          }
+        } catch (submitErr) {
+          console.warn("Duel submit sync error:", submitErr);
+        }
       }
-    }
 
-    setTimeout(() => {
-      handleFinishDuel("YOU", "First Accepted Solution");
-      loadPastDuels();
-    }, 1200);
-  };
-
-  const handleFinishDuel = (winner, reason = "") => {
-    clearAllTimers();
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+      setTimeout(() => {
+        handleFinishDuel("YOU", "First Accepted Solution");
+        loadPastDuels();
+      }, 1200);
+    } catch (err) {
+      setConsoleOutput(
+        `Submission failed: ${err?.response?.data?.message || err.message || "Unable to submit solution."}`
+      );
+      setExecuting(false);
     }
-    setMatchWinner(winner);
-    setMatchState("RESULTS");
-    setExecuting(false);
   };
 
   const handleSurrender = async () => {
-    if (confirm("Are you sure you want to abandon the duel? This will forfeit the match.")) {
-      if (activeDuelId) {
-        try {
-          await duelsApi.abandon(activeDuelId);
-        } catch (e) {
-          console.warn("Abandon error:", e);
-        }
+    setConfirmSurrender(false);
+    if (activeDuelId) {
+      try {
+        await duelsApi.abandon(activeDuelId);
+      } catch (e) {
+        console.warn("Abandon error:", e);
       }
-      handleFinishDuel("OPPONENT", "Forfeited");
     }
+    handleFinishDuel("OPPONENT", "Forfeited");
   };
 
   const formatTimer = (secs) => {
@@ -804,48 +855,52 @@ export default function Arena() {
   };
 
   return (
-    <main
-      className={`min-h-screen px-4 pb-16 pt-8 sm:px-7 lg:px-10 lg:pt-10 transition-colors duration-200 ${
-        isNight ? "bg-[#0c0f0a] text-[#e0e4dc]" : "bg-[#f6f8f4] text-slate-800"
-      }`}
-    >
-      <div className="mx-auto max-w-[1400px]">
-        {/* ===================== MATCHMAKING OVERLAY ===================== */}
+    <main className="min-h-screen bg-[#F4F5F8] px-4 pb-16 pt-8 text-[#0A0E1A] sm:px-8">
+      <div className="mx-auto max-w-6xl">
+        {arenaError && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#B91C1C]">
+            <span>{arenaError}</span>
+            <button
+              type="button"
+              onClick={() => setArenaError("")}
+              className="font-bold hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {/* MATCHMAKING OVERLAY */}
         <AnimatePresence>
           {matchState === "QUEUEING" && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4"
             >
-              <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-[#161a14] p-8 text-center shadow-2xl">
-                <div className="absolute -right-12 -top-12 opacity-10 pointer-events-none">
-                  <KnightCrest className="w-48 h-48" glow={false} />
+              <div className="relative w-full max-w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center shadow-2xl">
+                <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
+                  <Loader2 size={30} className="animate-spin" />
                 </div>
 
-                <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-2xl bg-[#c5ff55]/10 text-[#c5ff55]">
-                  <Loader2 size={36} className="animate-spin text-[#c5ff55]" />
-                </div>
-
-                <h3 className="text-xl font-black uppercase tracking-tight text-white">
+                <h3 className="font-heading text-xl font-bold text-[#0A0E1A]">
                   Searching for a Rival Knight
                 </h3>
-                <p className="mt-2 text-xs text-[#aab1a1]">
-                  Format: <span className="text-[#c5ff55] font-bold">{selectedFormat.title}</span> ({selectedFormat.difficulty})
+                <p className="mt-1.5 text-xs text-[#5A6478]">
+                  Format: <span className="font-semibold text-[#E5322D]">{selectedFormat.title}</span> ({selectedFormat.difficulty})
                 </p>
 
-                <div className="mt-6 flex items-center justify-center gap-2 font-mono text-2xl font-black text-white">
-                  <Clock3 size={20} className="text-[#c5ff55]" />
+                <div className="mt-5 flex items-center justify-center gap-2 font-mono text-2xl font-extrabold text-[#0A0E1A]">
+                  <Clock3 size={20} className="text-[#E5322D]" />
                   <span>{formatTimer(queueTimer)}</span>
                 </div>
 
-                {/* Matchmaking Queue Actions */}
-                <div className="mt-6 space-y-3">
+                <div className="mt-6 space-y-2.5">
                   {queueTimer >= 8 && (
                     <button
+                      type="button"
                       onClick={handleSparWithBot}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2.5 text-xs font-bold transition shadow-md shadow-indigo-600/20"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] hover:bg-[#D32F2F] text-white px-4 py-2.5 text-xs font-semibold transition shadow-sm"
                     >
                       <Bot size={15} />
                       Spar with Training AI Bot Now
@@ -853,14 +908,15 @@ export default function Arena() {
                   )}
 
                   <button
+                    type="button"
                     onClick={handleCancelQueue}
-                    className="w-full rounded-xl border border-white/20 bg-white/5 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-[#F8FAFC] transition"
                   >
                     Cancel Matchmaking
                   </button>
                 </div>
 
-                <p className="mt-4 text-[11px] text-[#788071]">
+                <p className="mt-4 text-[11px] text-[#5A6478]">
                   {queueTimer < 8
                     ? "Matching with online peers within 350 Elo rating gap..."
                     : "No human knight queued yet. You can spar with our AI Bot or wait."}
@@ -870,58 +926,58 @@ export default function Arena() {
           )}
         </AnimatePresence>
 
-        {/* ===================== CREATE PRIVATE ROOM MODAL ===================== */}
+        {/* CREATE PRIVATE ROOM MODAL */}
         <AnimatePresence>
           {showCreateRoomModal && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-lg p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4"
             >
               <motion.div
-                initial={{ scale: 0.95, y: 15 }}
+                initial={{ scale: 0.96, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 15 }}
-                className="relative w-full max-w-lg rounded-3xl border border-[#d7b45f]/30 bg-[#161a14] p-6 sm:p-8 text-center shadow-2xl"
+                exit={{ scale: 0.96, y: 12 }}
+                className="relative w-full max-w-[min(520px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 text-center shadow-2xl"
               >
                 <button
+                  type="button"
                   onClick={handleCloseCreateModal}
-                  className="absolute right-5 top-5 rounded-full p-2 text-[#788071] hover:bg-white/10 hover:text-white transition"
+                  aria-label="Close modal"
+                  className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A] transition"
                 >
                   <X size={18} />
                 </button>
 
                 {!createdRoom ? (
-                  /* Room Configuration Step */
                   <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-[#d7b45f]/15 border border-[#d7b45f]/30 px-3 py-1 text-xs font-black uppercase tracking-wider text-[#d7b45f] mb-4">
-                      <Swords size={14} />
+                    <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#B45309] mb-3">
+                      <Swords size={13} />
                       Host Private Duel
                     </div>
-                    <h3 className="text-2xl font-black text-white">
+                    <h3 className="font-heading text-2xl font-bold text-[#0A0E1A]">
                       Create Private Duel Room
                     </h3>
-                    <p className="mt-1 text-xs text-[#aab1a1]">
-                      Configure round specs and generate an instant 6-digit code or link for your friend.
+                    <p className="mt-1 text-xs text-[#5A6478]">
+                      Configure round specs and generate an instant 6-digit code for your friend.
                     </p>
 
                     <div className="mt-6 space-y-4 text-left">
-                      {/* Round Duration */}
                       <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[#788071]">
+                        <label className="text-xs font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                           Round Duration
                         </label>
-                        <div className="mt-2 grid grid-cols-4 gap-2">
+                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {[5, 10, 15, 25].map((mins) => (
                             <button
                               key={mins}
                               type="button"
                               onClick={() => setCustomRoomDuration(mins)}
-                              className={`rounded-xl border py-2.5 text-xs font-black transition ${
+                              className={`rounded-xl border py-2 text-xs font-semibold transition ${
                                 customRoomDuration === mins
-                                  ? "border-[#d7b45f] bg-[#d7b45f]/15 text-[#d7b45f] shadow-sm"
-                                  : "border-white/10 bg-white/5 text-white hover:bg-white/10"
+                                  ? "border-[#E5322D] bg-[#FEF2F2] text-[#E5322D]"
+                                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#0A0E1A] hover:border-[#CBD5E1]"
                               }`}
                             >
                               {mins} Mins
@@ -930,21 +986,20 @@ export default function Arena() {
                         </div>
                       </div>
 
-                      {/* Difficulty Level */}
                       <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[#788071]">
+                        <label className="text-xs font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                           Challenge Difficulty
                         </label>
-                        <div className="mt-2 grid grid-cols-4 gap-2">
+                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {["EASY", "MEDIUM", "HARD", "ANY"].map((diff) => (
                             <button
                               key={diff}
                               type="button"
                               onClick={() => setCustomRoomDifficulty(diff)}
-                              className={`rounded-xl border py-2.5 text-xs font-black transition ${
+                              className={`rounded-xl border py-2 text-xs font-semibold transition ${
                                 customRoomDifficulty === diff
-                                  ? "border-[#c5ff55] bg-[#c5ff55]/15 text-[#c5ff55] shadow-sm"
-                                  : "border-white/10 bg-white/5 text-white hover:bg-white/10"
+                                  ? "border-[#E5322D] bg-[#FEF2F2] text-[#E5322D]"
+                                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#0A0E1A] hover:border-[#CBD5E1]"
                               }`}
                             >
                               {diff}
@@ -953,12 +1008,11 @@ export default function Arena() {
                         </div>
                       </div>
 
-                      {/* Problem Topic */}
                       <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[#788071]">
+                        <label className="text-xs font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                           Problem Topic
                         </label>
-                        <div className="mt-2 grid grid-cols-3 gap-2">
+                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {[
                             { id: "ALL", label: "Mixed / All" },
                             { id: "ARRAYS", label: "Arrays & Hash" },
@@ -971,10 +1025,10 @@ export default function Arena() {
                               key={t.id}
                               type="button"
                               onClick={() => setCustomRoomTopic(t.id)}
-                              className={`rounded-xl border py-2 px-2 text-[11px] font-black transition ${
+                              className={`rounded-xl border py-2 px-2 text-[11px] font-semibold transition ${
                                 customRoomTopic === t.id
-                                  ? "border-purple-400 bg-purple-500/15 text-purple-300 shadow-sm"
-                                  : "border-white/10 bg-white/5 text-white hover:bg-white/10"
+                                  ? "border-[#E5322D] bg-[#FEF2F2] text-[#E5322D]"
+                                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#0A0E1A] hover:border-[#CBD5E1]"
                               }`}
                             >
                               {t.label}
@@ -983,113 +1037,110 @@ export default function Arena() {
                         </div>
                       </div>
 
-                      {/* Spectator Mode Toggle */}
-                      <div className="rounded-2xl border border-white/10 bg-black/40 p-3.5 flex items-center justify-between">
+                      <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 flex items-center justify-between gap-3">
                         <div>
-                          <span className="text-xs font-bold text-white block">Allow Live Spectators</span>
-                          <span className="text-[10px] text-[#788071]">Allow peers to watch this duel in spectator mode</span>
+                          <span className="text-xs font-bold text-[#0A0E1A] block">Allow Live Spectators</span>
+                          <span className="text-[11px] text-[#5A6478]">Allow peers to watch this duel</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => setAllowSpectators(!allowSpectators)}
-                          className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                             allowSpectators
-                              ? "border-emerald-500/40 bg-emerald-500/20 text-emerald-300 shadow-sm"
-                              : "border-white/10 bg-white/5 text-[#788071]"
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                              : "border-[#E5E7EB] bg-white text-[#5A6478]"
                           }`}
                         >
-                          {allowSpectators ? "ON (Public)" : "OFF (Private)"}
+                          {allowSpectators ? "Public" : "Private"}
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-8 flex gap-3">
+                    <div className="mt-6 flex gap-3">
                       <button
+                        type="button"
                         onClick={handleCloseCreateModal}
-                        className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs font-bold text-[#aab1a1] hover:bg-white/10 transition"
+                        className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
                       >
                         Cancel
                       </button>
                       <button
+                        type="button"
                         onClick={handleCreatePrivateRoom}
                         disabled={isCreatingRoom}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#d7b45f] px-6 py-3 text-xs font-black uppercase text-[#14170f] hover:bg-[#e7ca7e] transition shadow-lg shadow-[#d7b45f]/25 disabled:opacity-50"
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm disabled:opacity-50"
                       >
-                        {isCreatingRoom ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
-                        Generate Room Code
+                        {isCreatingRoom ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+                        Generate Code
                       </button>
                     </div>
                   </div>
                 ) : (
-                  /* Waiting for Friend Step */
                   <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-black uppercase tracking-wider text-emerald-400 mb-3">
-                      <Zap size={14} />
+                    <div className="inline-flex items-center gap-2 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#065F46] mb-3">
+                      <Zap size={13} />
                       Room Code Active
                     </div>
-                    <h3 className="text-2xl font-black text-white">
+                    <h3 className="font-heading text-2xl font-bold text-[#0A0E1A]">
                       Waiting for Opponent
                     </h3>
-                    <p className="mt-1 text-xs text-[#aab1a1]">
-                      Share this 6-digit code or link with your opponent. As soon as they join, the duel begins!
+                    <p className="mt-1 text-xs text-[#5A6478]">
+                      Share this 6-digit code or link with your opponent. Once they join, the duel starts.
                     </p>
 
-                    {/* 6-Digit Code Display */}
-                    <div className="my-6 flex items-center justify-center gap-2 sm:gap-3">
+                    <div className="my-6 flex items-center justify-center gap-2">
                       {createdRoom.inviteCode.split("").map((digit, idx) => (
                         <div
                           key={idx}
-                          className="flex h-14 w-12 sm:h-16 sm:w-14 items-center justify-center rounded-2xl border border-[#d7b45f]/50 bg-[#d7b45f]/10 font-mono text-2xl sm:text-3xl font-black text-[#d7b45f] shadow-lg shadow-[#d7b45f]/10"
+                          className="flex h-14 w-11 sm:h-16 sm:w-13 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] font-mono text-2xl sm:text-3xl font-extrabold text-[#E5322D]"
                         >
                           {digit}
                         </div>
                       ))}
                     </div>
 
-                    {/* Copy Buttons */}
-                    <div className="flex flex-col sm:flex-row gap-3">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
                       <button
+                        type="button"
                         onClick={() => handleCopyCode(createdRoom.inviteCode)}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-[#F8FAFC] transition"
                       >
-                        {copiedCode ? <Check size={14} className="text-[#c5ff55]" /> : <Copy size={14} />}
-                        {copiedCode ? "Code Copied!" : "Copy 6-Digit Code"}
+                        {copiedCode ? <Check size={14} className="text-[#059669]" /> : <Copy size={14} />}
+                        {copiedCode ? "Code Copied!" : "Copy Code"}
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleCopyLink(createdRoom.inviteCode)}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#d7b45f] px-4 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#e7ca7e] transition shadow-md shadow-[#d7b45f]/20"
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
                       >
-                        {copiedLink ? <Check size={14} className="text-[#14170f]" /> : <Link2 size={14} />}
-                        {copiedLink ? "Link Copied!" : "Copy Direct Link"}
+                        {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
+                        {copiedLink ? "Link Copied!" : "Copy Invite Link"}
                       </button>
                     </div>
 
-                    {/* Live Pulse Radar */}
-                    <div className="mt-6 flex items-center justify-center gap-3 rounded-2xl border border-white/10 bg-black/40 p-3.5 text-xs text-[#aab1a1]">
-                      <div className="relative flex h-3 w-3">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#d7b45f] opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-3 w-3 bg-[#d7b45f]"></span>
-                      </div>
+                    <div className="mt-5 flex items-center justify-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs text-[#5A6478]">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#059669] animate-pulse" />
                       <span>
-                        Listening on Room #{createdRoom.inviteCode} • {customRoomDuration}m {customRoomDifficulty} • {customRoomTopic} • {allowSpectators ? "Live Spectators Allowed" : "Strictly Private"}
+                        Room #{createdRoom.inviteCode} · {customRoomDuration}m {customRoomDifficulty}
                       </span>
                     </div>
 
-                    {/* Actions */}
-                    <div className="mt-6 space-y-2">
+                    <div className="mt-5 space-y-2">
                       <button
+                        type="button"
                         onClick={() => {
                           handleCloseCreateModal();
                           handleSparWithBot();
                         }}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2.5 text-xs font-bold transition shadow-md"
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] hover:bg-[#0D655E] text-white px-4 py-2.5 text-xs font-semibold transition"
                       >
                         <Bot size={14} />
                         Spar with AI Bot Instead
                       </button>
                       <button
+                        type="button"
                         onClick={handleCloseCreateModal}
-                        className="w-full rounded-xl border border-white/10 bg-transparent px-4 py-2 text-xs font-semibold text-[#788071] hover:text-white transition"
+                        className="w-full rounded-xl px-4 py-2 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
                       >
                         Cancel Room
                       </button>
@@ -1101,43 +1152,45 @@ export default function Arena() {
           )}
         </AnimatePresence>
 
-        {/* ===================== JOIN PRIVATE ROOM MODAL ===================== */}
+        {/* JOIN PRIVATE ROOM MODAL */}
         <AnimatePresence>
           {showJoinRoomModal && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-lg p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4"
             >
               <motion.div
-                initial={{ scale: 0.95, y: 15 }}
+                initial={{ scale: 0.96, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 15 }}
-                className="relative w-full max-w-md rounded-3xl border border-white/15 bg-[#161a14] p-6 sm:p-8 text-center shadow-2xl"
+                exit={{ scale: 0.96, y: 12 }}
+                className="relative w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 text-center shadow-2xl"
               >
                 <button
+                  type="button"
                   onClick={() => {
                     setShowJoinRoomModal(false);
                     setRoomError("");
                   }}
-                  className="absolute right-5 top-5 rounded-full p-2 text-[#788071] hover:bg-white/10 hover:text-white transition"
+                  aria-label="Close modal"
+                  className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A] transition"
                 >
                   <X size={18} />
                 </button>
 
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/20 px-3 py-1 text-xs font-black uppercase tracking-wider text-white mb-4">
-                  <Key size={14} className="text-[#d7b45f]" />
+                <div className="inline-flex items-center gap-2 rounded-full bg-[#F8FAFC] border border-[#E5E7EB] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#0A0E1A] mb-3">
+                  <Key size={13} className="text-[#E5322D]" />
                   Join Private Duel
                 </div>
-                <h3 className="text-2xl font-black text-white">
+                <h3 className="font-heading text-2xl font-bold text-[#0A0E1A]">
                   Enter 6-Digit Room Code
                 </h3>
-                <p className="mt-1 text-xs text-[#aab1a1]">
-                  Enter the room code shared by your peer to enter their live 1v1 battle arena.
+                <p className="mt-1 text-xs text-[#5A6478]">
+                  Enter the room code shared by your peer to join their 1v1 arena.
                 </p>
 
-                <div className="my-6">
+                <div className="my-5">
                   <input
                     type="text"
                     maxLength={10}
@@ -1148,33 +1201,35 @@ export default function Arena() {
                       setRoomError("");
                     }}
                     placeholder="e.g. 849201"
-                    className="w-full rounded-2xl border border-white/20 bg-black/60 px-4 py-3.5 text-center font-mono text-2xl font-black tracking-widest text-[#d7b45f] uppercase placeholder:text-[#788071] focus:border-[#d7b45f] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-center font-mono text-2xl font-extrabold tracking-widest text-[#E5322D] uppercase placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 {roomError && (
-                  <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-400">
+                  <div className="mb-4 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#B91C1C]">
                     {roomError}
                   </div>
                 )}
 
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => {
                       setShowJoinRoomModal(false);
                       setRoomError("");
                     }}
-                    className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs font-bold text-[#aab1a1] hover:bg-white/10 transition"
+                    className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
                   >
                     Cancel
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleJoinPrivateRoom(joinRoomCodeInput)}
                     disabled={isJoiningRoom || !joinRoomCodeInput.trim()}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#d7b45f] px-6 py-3 text-xs font-black uppercase text-[#14170f] hover:bg-[#e7ca7e] transition shadow-lg shadow-[#d7b45f]/25 disabled:opacity-50"
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition disabled:opacity-50"
                   >
-                    {isJoiningRoom ? <Loader2 size={16} className="animate-spin" /> : <Swords size={16} />}
-                    Enter Battle Room
+                    {isJoiningRoom ? <Loader2 size={15} className="animate-spin" /> : <Swords size={15} />}
+                    Enter Room
                   </button>
                 </div>
               </motion.div>
@@ -1182,157 +1237,174 @@ export default function Arena() {
           )}
         </AnimatePresence>
 
-        {/* ===================== MATCH FOUND OVERLAY ===================== */}
+        {/* MATCH FOUND OVERLAY */}
         <AnimatePresence>
           {matchState === "MATCH_FOUND" && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-lg p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/50 backdrop-blur-sm p-4"
             >
-              <div className="w-full max-w-lg rounded-3xl border border-[#c5ff55]/30 bg-[#161a14] p-8 text-center shadow-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-[#c5ff55]/10 px-3 py-1 text-xs font-black uppercase tracking-widest text-[#c5ff55] mb-6">
-                  <Zap size={14} />
-                  Match Found! Starting Duel...
+              <div className="w-full max-w-[min(480px,calc(100vw-2rem))] rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center shadow-2xl">
+                <div className="inline-flex items-center gap-2 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#065F46] mb-5">
+                  <Zap size={13} className="text-[#059669]" />
+                  Match Found · Ready to Duel
                 </div>
 
-                <div className="flex items-center justify-around my-6">
-                  {/* YOU */}
+                <div className="flex items-center justify-around my-5">
                   <div className="flex flex-col items-center">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#c5ff55] text-xl font-black text-[#14170f]">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E5322D] text-lg font-extrabold text-white">
                       {(user?.name || "YOU").slice(0, 2).toUpperCase()}
                     </div>
-                    <p className="mt-2 text-sm font-bold text-white">
-                      {user?.name || "You"}
-                    </p>
-                    <span className="text-xs text-[#c5ff55] font-semibold">Ready</span>
+                    <p className="mt-2 text-sm font-bold text-[#0A0E1A]">{user?.name || "You"}</p>
+                    <span className="text-xs text-[#059669] font-semibold">Ready</span>
                   </div>
 
-                  <VersusClash className="h-16 w-16 text-[#c5ff55] drop-shadow-md" />
+                  <VersusClash className="h-14 w-14" />
 
-                  {/* OPPONENT */}
                   <div className="flex flex-col items-center">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/10 text-xl font-black text-white border border-white/20">
-                      {opponent?.isBot ? <Bot size={28} className="text-indigo-400" /> : opponent?.avatar || "OP"}
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F8FAFC] text-lg font-extrabold text-[#0A0E1A] border border-[#E5E7EB]">
+                      {opponent?.isBot ? <Bot size={24} className="text-[#2563EB]" /> : opponent?.avatar || "OP"}
                     </div>
-                    <p className="mt-2 text-sm font-bold text-white">
-                      {opponent?.name || "Opponent"}
-                    </p>
-                    <span className="text-xs text-[#aab1a1]">
+                    <p className="mt-2 text-sm font-bold text-[#0A0E1A]">{opponent?.name || "Opponent"}</p>
+                    <span className="text-xs text-[#5A6478]">
                       {opponent?.isBot ? "AI Sparring Knight" : `${opponent?.rating || 1450} Elo`}
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4 text-left">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">
-                    Challenge Assigned:
+                <div className="mt-4 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-left">
+                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                    Assigned Challenge
                   </p>
-                  <p className="text-sm font-bold text-white mt-1">
+                  <p className="font-heading text-sm font-bold text-[#0A0E1A] mt-1">
                     {activeProblem.title}
                   </p>
-                  <p className="text-xs text-[#aab1a1] mt-0.5">
-                    Difficulty: {activeProblem.difficulty} • Time Limit: {selectedFormat.duration} Mins
+                  <p className="text-xs text-[#5A6478] mt-0.5">
+                    Difficulty: {activeProblem.difficulty} · Time Limit: {selectedFormat.duration} Mins
                   </p>
                 </div>
 
-                <div className="mt-4 rounded-xl border border-[#c5ff55]/20 bg-[#c5ff55]/5 p-3 text-left text-xs text-[#aab1a1]">
-                  <div className="flex items-center gap-1.5 text-[#c5ff55] font-black uppercase text-[11px] mb-1">
+                <div className="mt-4 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-left text-xs text-[#065F46]">
+                  <div className="flex items-center gap-1.5 font-bold text-[11px] mb-0.5">
                     <ShieldCheck size={14} /> Fullscreen Anti-Cheat Active
                   </div>
-                  <span>Max 3 tab-switches or fullscreen exits allowed. Exceeding 3 violations (&gt;3) results in instant forfeit.</span>
+                  <span>Max 3 tab-switches allowed. Exceeding 3 violations results in forfeit.</span>
                 </div>
 
-                <div className="mt-5">
-                  <button
-                    onClick={handleEnterDuelFullscreen}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-3 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-lg shadow-[#c5ff55]/20"
-                  >
-                    <Zap size={15} />
-                    Enter Fullscreen &amp; Begin Live Battle
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleEnterDuelFullscreen}
+                  className="mt-5 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-6 py-3 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm"
+                >
+                  <Zap size={15} />
+                  Enter Fullscreen &amp; Begin Battle
+                </button>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* ===================== MATCH RESULTS MODAL ===================== */}
+        {/* MATCH RESULTS MODAL */}
         <AnimatePresence>
           {matchState === "RESULTS" && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4"
             >
-              <div className="relative w-full max-w-md rounded-3xl border border-white/10 bg-[#161a14] p-8 text-center shadow-2xl">
-                {matchWinner === "YOU" ? (
-                  <>
-                    <TrophyIllustration className="mx-auto h-24 w-24 mb-3 drop-shadow-lg" />
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#c5ff55]/10 px-3 py-1 text-xs font-black uppercase tracking-wider text-[#c5ff55] mb-2">
-                      <Sparkles size={14} />
-                      VICTORY ACHIEVED!
-                    </div>
-                    <h3 className="text-2xl font-black text-white">
-                      You Won the Duel!
-                    </h3>
-                    <p className="mt-1 text-xs text-[#aab1a1]">
-                      You defeated {opponent?.name} and earned algorithmic glory.
-                    </p>
+              <div className="relative w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center shadow-2xl">
+                {(() => {
+                  const amIChallenger =
+                    !duelSummary?.challengerId || Number(duelSummary.challengerId) === Number(user?.id);
+                  const ratingBefore = amIChallenger
+                    ? duelSummary?.player1RatingBefore
+                    : duelSummary?.player2RatingBefore;
+                  const ratingAfter = amIChallenger
+                    ? duelSummary?.player1RatingAfter
+                    : duelSummary?.player2RatingAfter;
+                  const hasEloDelta = ratingBefore != null && ratingAfter != null;
+                  const eloDelta = hasEloDelta ? ratingAfter - ratingBefore : null;
+                  const formattedDelta = hasEloDelta
+                    ? `${eloDelta >= 0 ? "+" : ""}${eloDelta} Elo`
+                    : isBotMatch
+                    ? "Unranked"
+                    : "Pending sync";
 
-                    <div className="my-6 grid grid-cols-2 gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
-                      <div>
-                        <p className="text-xs text-[#788071]">Reward</p>
-                        <p className="text-lg font-black text-[#c5ff55]">+{selectedFormat.reward}</p>
+                  return matchWinner === "YOU" ? (
+                    <>
+                      <TrophyIllustration className="mx-auto h-20 w-20 mb-3" />
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold uppercase text-[#065F46] mb-2">
+                        <Sparkles size={13} />
+                        Victory Achieved
                       </div>
-                      <div>
-                        <p className="text-xs text-[#788071]">Rating Change</p>
-                        <p className="text-lg font-black text-emerald-400">+32 Elo</p>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-400">
-                      <Shield size={36} />
-                    </div>
-                    <h3 className="text-2xl font-black text-white">
-                      Duel Concluded
-                    </h3>
-                    <p className="mt-1 text-xs text-[#aab1a1]">
-                      {opponent?.name} took this round. Review the problem and come back stronger!
-                    </p>
+                      <h3 className="font-heading text-2xl font-extrabold text-[#0A0E1A]">
+                        You Won the Duel!
+                      </h3>
+                      <p className="mt-1 text-xs text-[#5A6478]">
+                        You defeated {opponent?.name} in head-to-head combat.
+                      </p>
 
-                    <div className="my-6 grid grid-cols-2 gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
-                      <div>
-                        <p className="text-xs text-[#788071]">XP Earned</p>
-                        <p className="text-lg font-black text-amber-400">+25 XP</p>
+                      <div className="my-6 grid grid-cols-2 gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-center">
+                        <div>
+                          <p className="text-xs text-[#5A6478]">Reward</p>
+                          <p className="font-heading text-lg font-extrabold text-[#E5322D]">
+                            {isBotMatch ? "Practice" : `+${selectedFormat.reward}`}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-[#5A6478]">Rating Change</p>
+                          <p className="font-heading text-lg font-extrabold text-[#059669]">{formattedDelta}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-xs text-[#788071]">Rating Delta</p>
-                        <p className="text-lg font-black text-rose-400">-12 Elo</p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
+                        <Shield size={30} />
                       </div>
-                    </div>
-                  </>
-                )}
+                      <h3 className="font-heading text-2xl font-extrabold text-[#0A0E1A]">
+                        Duel Concluded
+                      </h3>
+                      <p className="mt-1 text-xs text-[#5A6478]">
+                        {opponent?.name} took this round. Review and come back stronger!
+                      </p>
+
+                      <div className="my-6 grid grid-cols-2 gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-center">
+                        <div>
+                          <p className="text-xs text-[#5A6478]">Match Status</p>
+                          <p className="font-heading text-lg font-extrabold text-[#D97706]">
+                            {duelSummary?.status || (isBotMatch ? "Practice" : "Completed")}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-[#5A6478]">Rating Delta</p>
+                          <p className="font-heading text-lg font-extrabold text-[#E5322D]">{formattedDelta}</p>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => {
                       setMatchState("LOBBY");
                       handleStartQueue();
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-4 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition"
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
                   >
                     <RotateCcw size={14} />
                     Queue Again
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setMatchState("LOBBY")}
-                    className="flex-1 rounded-xl border border-white/20 bg-white/5 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
+                    className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-[#F8FAFC] transition"
                   >
                     Return to Arena
                   </button>
@@ -1342,133 +1414,143 @@ export default function Arena() {
           )}
         </AnimatePresence>
 
-        {/* ===================== LIVE BATTLING SCREEN ===================== */}
+        {/* LIVE BATTLING SCREEN */}
         {matchState === "BATTLING" ? (
           <div className="space-y-6">
-            {/* Duel Header HUD */}
-            <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[#161a14] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-              <div className="flex items-center gap-4">
+            <div className="flex flex-col gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#c5ff55] font-black text-[#14170f]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5322D] font-bold text-white">
                     {(user?.name || "YOU").slice(0, 2).toUpperCase()}
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-white">You</p>
+                    <p className="text-xs font-bold text-[#0A0E1A]">You</p>
                     <div className="flex items-center gap-2 mt-1">
-                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
+                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[#F4F5F8] border border-[#E5E7EB]">
                         <div
-                          className="h-full bg-[#c5ff55] transition-all duration-300"
+                          className="h-full bg-[#E5322D] transition-all duration-300"
                           style={{ width: `${myProgress}%` }}
                         />
                       </div>
-                      <span className="text-[10px] text-[#c5ff55] font-bold">{myProgress}%</span>
+                      <span className="text-[11px] font-mono text-[#E5322D] font-bold">{myProgress}%</span>
                     </div>
                   </div>
                 </div>
 
-                <span className="text-xs font-black text-[#788071]">VS</span>
+                <span className="text-xs font-mono font-bold text-[#94A3B8]">VS</span>
 
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 font-black text-white border border-white/20">
-                    {opponent?.isBot ? <Bot size={18} className="text-indigo-400" /> : opponent?.avatar || "OP"}
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F8FAFC] font-bold text-[#0A0E1A] border border-[#E5E7EB]">
+                    {opponent?.isBot ? <Bot size={18} className="text-[#2563EB]" /> : opponent?.avatar || "OP"}
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-white">
-                      {opponent?.name || "Opponent"}
-                    </p>
+                    <p className="text-xs font-bold text-[#0A0E1A]">{opponent?.name || "Opponent"}</p>
                     <div className="flex items-center gap-2 mt-1">
-                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
+                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[#F4F5F8] border border-[#E5E7EB]">
                         <div
-                          className="h-full bg-indigo-500 transition-all duration-300"
+                          className="h-full bg-[#2563EB] transition-all duration-300"
                           style={{ width: `${opponentProgress}%` }}
                         />
                       </div>
-                      <span className="text-[10px] text-indigo-400 font-bold">{opponentProgress}%</span>
+                      <span className="text-[11px] font-mono text-[#2563EB] font-bold">{opponentProgress}%</span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Timer & Surrender */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {opponent?.isPrivateRoom && (
-                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#d7b45f]/40 bg-[#d7b45f]/15 px-3 py-1.5 text-[11px] font-black uppercase text-[#d7b45f]">
-                    <Key size={13} />
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-mono font-bold text-[#B45309]">
+                    <Key size={12} />
                     <span>Room #{opponent.roomCode}</span>
                   </div>
                 )}
 
-                {/* Anti-Cheat Strike Indicator */}
                 <div
-                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black border transition ${
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold border ${
                     strikes === 0
-                      ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                      ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
                       : strikes <= 2
-                      ? "bg-amber-400/20 text-amber-300 border-amber-400/40 animate-pulse"
-                      : "bg-rose-500/25 text-rose-300 border-rose-500/50 animate-bounce"
+                      ? "bg-amber-50 text-[#B45309] border-amber-200"
+                      : "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
                   }`}
-                  title="Anti-cheat violation monitor. Max 3 warnings allowed."
                 >
-                  <Shield size={14} className={strikes > 0 ? "text-amber-400" : "text-emerald-400"} />
-                  <span>
-                    {strikes === 0 ? "GUARD ACTIVE" : `STRIKES: ${strikes}/3`}
-                  </span>
+                  <Shield size={13} />
+                  <span>{strikes === 0 ? "GUARD ACTIVE" : `STRIKES: ${strikes}/3`}</span>
                 </div>
 
-                <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 font-mono text-sm font-bold text-white">
-                  <Clock3 size={15} className="text-[#c5ff55]" />
+                <div className="flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 font-mono text-sm font-bold text-[#0A0E1A]">
+                  <Clock3 size={15} className="text-[#E5322D]" />
                   <span>{formatTimer(duelTimeLeft)}</span>
                 </div>
 
-                <button
-                  onClick={handleSurrender}
-                  className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20 transition"
-                >
-                  Surrender
-                </button>
+                {confirmSurrender ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSurrender}
+                      className="rounded-xl bg-[#E5322D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#D32F2F] transition"
+                    >
+                      Confirm Forfeit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSurrender(false)}
+                      className="rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
+                    >
+                      Keep Fighting
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSurrender(true)}
+                    className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
+                  >
+                    Surrender
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Split Workspace */}
             <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
-              {/* Problem Description Panel */}
-              <div className="flex flex-col rounded-2xl border border-white/10 bg-[#161a14] p-5 overflow-y-auto max-h-[700px]">
+              <div className="flex flex-col rounded-2xl border border-[#E5E7EB] bg-white p-6 overflow-y-auto max-h-[680px] shadow-2xs">
                 <div className="flex items-center gap-2 mb-3">
-                  <span className="rounded bg-[#c5ff55]/10 px-2 py-0.5 text-[10px] font-bold text-[#c5ff55]">
+                  <span className="rounded-full border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-0.5 text-[11px] font-bold text-[#E5322D]">
                     {activeProblem.difficulty}
                   </span>
-                  <span className="text-xs text-[#788071]">1v1 Ranked Problem</span>
+                  <span className="text-xs font-mono text-[#5A6478]">1v1 Ranked Problem</span>
                 </div>
 
-                <h2 className="text-xl font-bold text-white">{activeProblem.title}</h2>
-                <p className="mt-3 text-xs leading-relaxed text-[#aab1a1]">
+                <h2 className="font-heading text-xl font-bold text-[#0A0E1A]">{activeProblem.title}</h2>
+                <p className="mt-3 text-sm leading-relaxed text-[#5A6478]">
                   {activeProblem.description}
                 </p>
 
                 <div className="mt-6 space-y-4">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">
-                      Sample Input:
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                      Sample Input
                     </p>
-                    <div className="mt-1 rounded-xl bg-black/50 p-3 font-mono text-xs text-white">
+                    <div className="mt-1 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 font-mono text-xs text-[#0A0E1A]">
                       {activeProblem.sampleInput}
                     </div>
                   </div>
 
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">
-                      Sample Output:
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                      Sample Output
                     </p>
-                    <div className="mt-1 rounded-xl bg-black/50 p-3 font-mono text-xs text-[#c5ff55]">
+                    <div className="mt-1 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 font-mono text-xs font-semibold text-[#065F46]">
                       {activeProblem.sampleOutput}
                     </div>
                   </div>
 
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">
-                      Constraints:
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                      Constraints
                     </p>
-                    <ul className="mt-1 list-disc pl-4 text-xs text-[#aab1a1] space-y-1">
+                    <ul className="mt-1.5 list-disc pl-4 text-xs font-mono text-[#5A6478] space-y-1">
                       {activeProblem.constraints?.map((c, i) => (
                         <li key={i}>{c}</li>
                       ))}
@@ -1477,11 +1559,10 @@ export default function Arena() {
                 </div>
               </div>
 
-              {/* Code Editor Panel */}
-              <div className="flex flex-col rounded-2xl border border-white/10 bg-[#161a14] overflow-hidden">
-                <div className="flex items-center justify-between border-b border-white/10 bg-black/40 px-4 py-2.5">
+              <div className="flex flex-col rounded-2xl border border-[#1F2A3F] bg-[#131A2A] text-[#F5F7FA] overflow-hidden shadow-sm">
+                <div className="flex items-center justify-between border-b border-[#1F2A3F] bg-[#0F1523] px-4 py-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-white">Language:</span>
+                    <span className="text-xs font-semibold text-white">Language:</span>
                     <select
                       value={language}
                       onChange={(e) => {
@@ -1489,7 +1570,7 @@ export default function Arena() {
                         setLanguage(newLang);
                         setCode(activeProblem.starter[newLang] || `// Write your ${newLang} solution here`);
                       }}
-                      className="rounded-lg border border-white/20 bg-black px-2.5 py-1 text-xs text-white focus:outline-none"
+                      className="rounded-lg border border-[#1F2A3F] bg-[#1A2236] px-2.5 py-1 text-xs text-white focus:outline-none"
                     >
                       <option value="JavaScript">JavaScript</option>
                       <option value="Python">Python</option>
@@ -1498,52 +1579,49 @@ export default function Arena() {
                     </select>
                   </div>
 
-                  <span className="text-[11px] text-[#788071]">
-                    Connected to Sandbox Runner
-                  </span>
+                  <span className="text-[11px] font-mono text-[#00E5A0]">Sandbox Runner</span>
                 </div>
 
-                <div className="flex-1 p-2 bg-[#161a14]">
+                <div className="flex-1 p-2">
                   <textarea
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     rows={18}
                     spellCheck={false}
-                    className="w-full resize-none rounded-xl bg-transparent p-3 font-mono text-xs text-white focus:outline-none"
+                    className="w-full resize-none rounded-xl bg-transparent p-3 font-mono text-xs leading-6 text-[#F5F7FA] focus:outline-none"
                   />
                 </div>
 
-                {/* Console Output */}
                 {consoleOutput && (
-                  <div className="border-t border-white/10 bg-black/60 p-3 font-mono text-xs text-[#c5ff55] whitespace-pre-wrap max-h-36 overflow-y-auto">
+                  <div className="border-t border-[#1F2A3F] bg-[#0A0E1A] p-3 font-mono text-xs text-[#00E5A0] whitespace-pre-wrap max-h-36 overflow-y-auto">
                     {consoleOutput}
                   </div>
                 )}
 
-                {/* Editor Footer / Actions */}
-                <div className="flex items-center justify-between border-t border-white/10 bg-black/40 p-3">
+                <div className="flex items-center justify-between border-t border-[#1F2A3F] bg-[#0F1523] p-3">
                   <button
+                    type="button"
                     onClick={() => setCode(activeProblem.starter[language] || "")}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#788071] hover:text-white"
+                    className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8] hover:text-white"
                   >
-                    <RotateCcw size={13} />
-                    Reset
+                    <RotateCcw size={13} /> Reset
                   </button>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     <button
+                      type="button"
                       onClick={handleRunCode}
                       disabled={executing}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#1F2A3F] bg-[#1A2236] px-4 py-2 text-xs font-semibold text-white hover:bg-[#232D46] transition disabled:opacity-50"
                     >
-                      <Play size={13} />
-                      Run Tests
+                      <Play size={13} /> Run Tests
                     </button>
 
                     <button
+                      type="button"
                       onClick={handleSubmitSolution}
                       disabled={executing}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#c5ff55] px-5 py-2 text-xs font-bold text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition disabled:opacity-50"
                     >
                       <Send size={13} />
                       {executing ? "Evaluating..." : "Submit Duel"}
@@ -1554,47 +1632,54 @@ export default function Arena() {
             </div>
           </div>
         ) : (
-          /* ===================== LOBBY / FORMAT PICKER ===================== */
+          /* LOBBY */
           <>
-            {/* Direct Leaderboard Duel Invitation Banner */}
             {challengeTarget && (
               <motion.div
-                initial={{ opacity: 0, y: -10 }}
+                initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mb-6 rounded-2xl border border-[#d7b45f]/40 bg-[#d7b45f]/10 p-5 shadow-xl backdrop-blur-md"
+                className="mb-6 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-5"
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#d7b45f] text-base font-black text-[#14170f]">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E5322D] text-sm font-bold text-white">
                       {challengeTarget.slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#d7b45f]">
-                        <Swords size={12} />
-                        Direct Leaderboard Duel
+                      <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#E5322D]">
+                        <Swords size={12} /> Direct Leaderboard Duel
                       </div>
-                      <h4 className="text-base font-bold text-white">
-                        Challenge <span className="text-[#d7b45f]">{challengeTarget}</span> ({challengeRating || "1500"} Elo) to a 1v1 Clash!
+                      <h4 className="font-heading text-base font-bold text-[#0A0E1A]">
+                        Challenge <span className="text-[#E5322D]">{challengeTarget}</span> ({challengeRating || "1500"} Elo)
                       </h4>
-                      <p className="text-xs text-[#aab1a1]">
-                        Battle head-to-head in real time. Prove your code efficiency and claim Elo points.
+                      <p className="text-xs text-[#5A6478]">
+                        Battle head-to-head in real time and claim Elo points.
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleStartDirectChallenge(challengeTarget, challengeRating)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#d7b45f] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] shadow-lg shadow-[#d7b45f]/25 transition hover:bg-[#e7ca7e]"
-                    >
-                      <Swords size={14} />
-                      Fight {challengeTarget} Now
-                    </button>
-                    <button
-                      onClick={() => setSearchParams({})}
-                      className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-semibold text-[#aab1a1] hover:bg-white/10"
-                    >
-                      Dismiss
-                    </button>
+                  <div className="flex flex-col items-end gap-1.5">
+                    {challengeError && (
+                      <p className="text-[11px] font-semibold text-[#B91C1C]">{challengeError}</p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStartDirectChallenge(challengeTarget, challengeRating)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
+                      >
+                        <Swords size={14} /> Fight {challengeTarget}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChallengeError("");
+                          setSearchParams({});
+                        }}
+                        className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A]"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
                   </div>
                 </div>
               </motion.div>
@@ -1602,86 +1687,58 @@ export default function Arena() {
 
             {/* Arena Header */}
             <motion.header
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className={`relative overflow-hidden rounded-2xl border p-6 sm:p-9 lg:p-12 transition-colors duration-200 ${
-                isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white shadow-sm"
-              }`}
+              className="rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-10 shadow-2xs"
             >
-              <div className="pointer-events-none absolute -right-16 -top-16 select-none opacity-15">
-                <KnightCrest className="w-96 h-96" glow={false} />
-              </div>
-
-              <div className="relative z-10 grid gap-9 lg:grid-cols-[1fr_320px] lg:items-center">
+              <div className="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-center">
                 <div>
-                  <div
-                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] ${
-                      isNight
-                        ? "border-white/20 bg-white/5 text-white"
-                        : "border-slate-300 bg-slate-100 text-slate-800"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 animate-pulse rounded-full ${
-                        isNight ? "bg-[#c5ff55]" : "bg-emerald-600"
-                      }`}
-                    />
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-[#065F46]">
+                    <span className="h-2 w-2 rounded-full bg-[#059669]" />
                     Competitive 1v1 Battle Arena
                   </div>
 
-                  <h1
-                    className={`mt-6 max-w-2xl text-4xl font-black uppercase leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl ${
-                      isNight ? "text-white" : "text-slate-900"
-                    }`}
-                  >
-                    Enter the
-                    <br />
-                    <span className={isNight ? "text-white" : "text-slate-900"}>
-                      duel arena.
-                    </span>
+                  <h1 className="font-heading mt-4 max-w-2xl text-3xl font-extrabold tracking-tight text-[#0A0E1A] sm:text-5xl">
+                    Enter the 1v1 duel arena
                   </h1>
 
-                  <p
-                    className={`mt-5 max-w-xl text-sm leading-7 sm:text-base ${
-                      isNight ? "text-[#aab1a1]" : "text-slate-600"
-                    }`}
-                  >
-                    Real-time algorithmic clash against peers. Choose a match format, enter
-                    the matchmaking queue, and prove your code efficiency under live pressure.
+                  <p className="mt-3 max-w-xl text-sm leading-6 text-[#5A6478] sm:text-base">
+                    Real-time algorithmic clash against peers. Choose a match format, enter the matchmaking queue, and prove your code efficiency under live pressure.
                   </p>
                 </div>
 
-                <div
-                  className={`flex flex-col items-center justify-center rounded-2xl border p-6 text-center ${
-                    isNight ? "border-white/10 bg-black/40" : "border-slate-200 bg-slate-50"
-                  }`}
-                >
-                  <VersusClash className="h-20 w-20 mb-3 drop-shadow-lg" />
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6 text-center">
+                  <VersusClash className="h-16 w-16 mb-3" />
                   <button
+                    type="button"
                     onClick={handleStartQueue}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-3.5 text-xs font-black uppercase tracking-wider text-[#14170f] hover:bg-[#d5ff83] transition shadow-lg shadow-[#c5ff55]/25"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-6 py-3 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm"
                   >
-                    <Zap size={16} />
+                    <Zap size={15} />
                     Queue Random Match
                   </button>
 
                   <div className="my-3 flex w-full items-center gap-2">
-                    <div className="h-px flex-1 bg-white/10" />
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">OR PRIVATE DUEL</span>
-                    <div className="h-px flex-1 bg-white/10" />
+                    <div className="h-px flex-1 bg-[#E5E7EB]" />
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                      OR PRIVATE DUEL
+                    </span>
+                    <div className="h-px flex-1 bg-[#E5E7EB]" />
                   </div>
 
                   <div className="flex w-full gap-2">
                     <button
+                      type="button"
                       onClick={() => setShowCreateRoomModal(true)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d7b45f]/40 bg-[#d7b45f]/15 px-3 py-2.5 text-xs font-black uppercase text-[#d7b45f] hover:bg-[#d7b45f]/25 transition shadow-sm"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#E5322D] hover:bg-[#FEE2E2] transition"
                     >
                       <Swords size={13} />
                       Create Room
                     </button>
                     <button
+                      type="button"
                       onClick={() => setShowJoinRoomModal(true)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-semibold text-[#0A0E1A] hover:border-[#CBD5E1] transition"
                     >
                       <Key size={13} />
                       Join Code
@@ -1694,15 +1751,15 @@ export default function Arena() {
             {/* Duel Formats Grid */}
             <section className="mt-8">
               <div className="flex items-center justify-between mb-4">
-                <h3 className={`text-lg font-black ${isNight ? "text-white" : "text-slate-900"}`}>
+                <h3 className="font-heading text-lg font-bold text-[#0A0E1A]">
                   Available Duel Formats
                 </h3>
-                <span className={`text-xs ${isNight ? "text-[#aab1a1]" : "text-slate-600"}`}>
-                  Selected: <span className={isNight ? "text-white font-bold" : "text-slate-900 font-bold"}>{selectedFormat.title}</span>
+                <span className="text-xs text-[#5A6478]">
+                  Selected: <span className="font-semibold text-[#E5322D]">{selectedFormat.title}</span>
                 </span>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 {DUEL_FORMATS.map((fmt) => {
                   const isSelected = selectedFormat.id === fmt.id;
 
@@ -1712,49 +1769,32 @@ export default function Arena() {
                       onClick={() => setSelectedFormat(fmt)}
                       className={`cursor-pointer rounded-2xl border p-6 transition flex flex-col justify-between ${
                         isSelected
-                          ? isNight
-                            ? "border-[#c5ff55] bg-[#c5ff55]/10 shadow-lg"
-                            : "border-emerald-500 bg-emerald-50/80 shadow-md ring-2 ring-emerald-500/20"
-                          : isNight
-                          ? "border-white/10 bg-[#161a14] hover:border-white/20"
-                          : "border-slate-200 bg-white hover:border-slate-300 shadow-sm"
+                          ? "border-[#E5322D] bg-[#FEF2F2]/60 shadow-sm ring-2 ring-[#E5322D]/15"
+                          : "border-[#E5E7EB] bg-white hover:border-[#CBD5E1] shadow-2xs"
                       }`}
                     >
                       <div>
                         <div className="flex justify-between items-center mb-3">
-                          <span
-                            className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded ${
-                              isNight
-                                ? "text-[#c5ff55] bg-[#c5ff55]/10"
-                                : "text-emerald-700 bg-emerald-100"
-                            }`}
-                          >
+                          <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]">
                             {fmt.category}
                           </span>
-                          <span className={`text-xs font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
+                          <span className="text-xs font-mono font-bold text-[#0A0E1A]">
                             {fmt.duration} Mins
                           </span>
                         </div>
 
-                        <h4 className={`text-lg font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
-                          {fmt.title}
-                        </h4>
-                        <p className={`mt-2 text-xs leading-relaxed ${isNight ? "text-[#aab1a1]" : "text-slate-600"}`}>
+                        <h4 className="font-heading text-lg font-bold text-[#0A0E1A]">{fmt.title}</h4>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#5A6478]">
                           {fmt.description}
                         </p>
                       </div>
 
-                      <div className="mt-6 pt-4 border-t border-white/10 flex items-center justify-between">
-                        <span className="text-xs font-black text-[#c5ff55]">
+                      <div className="mt-5 pt-4 border-t border-[#E5E7EB] flex items-center justify-between">
+                        <span className="text-xs font-mono font-bold text-[#059669]">
                           Reward: {fmt.reward}
                         </span>
-
-                        <span
-                          className={`text-xs font-bold ${
-                            isSelected ? "text-[#c5ff55]" : "text-[#788071]"
-                          }`}
-                        >
-                          {isSelected ? "Selected ✓" : "Choose"}
+                        <span className={`text-xs font-semibold ${isSelected ? "text-[#E5322D]" : "text-[#5A6478]"}`}>
+                          {isSelected ? "Selected" : "Choose"}
                         </span>
                       </div>
                     </div>
@@ -1763,43 +1803,35 @@ export default function Arena() {
               </div>
             </section>
 
-            {/* ===================== PRIVATE 1v1 CUSTOM ROOMS CARD ===================== */}
+            {/* Private Custom Rooms Card */}
             <section className="mt-8">
-              <div
-                className={`rounded-2xl border p-6 sm:p-8 transition-colors duration-200 ${
-                  isNight
-                    ? "border-[#d7b45f]/30 bg-gradient-to-r from-[#161a14] via-[#1b1e16] to-[#161a14] shadow-xl"
-                    : "border-amber-200 bg-amber-50/60 shadow-sm"
-                }`}
-              >
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-2xs">
                 <div className="grid gap-6 md:grid-cols-[1.4fr_1fr] md:items-center">
                   <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-[#d7b45f]/15 border border-[#d7b45f]/30 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#d7b45f]">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-[#B45309]">
                       <Swords size={13} />
                       Private Custom Duel Rooms
                     </div>
-                    <h3 className={`mt-3 text-2xl font-black ${isNight ? "text-white" : "text-slate-900"}`}>
+                    <h3 className="font-heading mt-3 text-2xl font-bold text-[#0A0E1A]">
                       Duel a Friend with a 6-Digit Code
                     </h3>
-                    <p className={`mt-2 text-xs leading-relaxed max-w-xl ${isNight ? "text-[#aab1a1]" : "text-slate-600"}`}>
-                      Host private showdowns with custom time limits (5, 10, 15, 25 mins) and selected difficulty. Share your generated 6-digit room code or invite link to battle head-to-head in real-time.
+                    <p className="mt-2 text-xs leading-relaxed max-w-xl text-[#5A6478]">
+                      Host private showdowns with custom time limits and difficulty. Share your generated 6-digit room code or invite link to battle head-to-head.
                     </p>
 
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                       <button
+                        type="button"
                         onClick={() => setShowCreateRoomModal(true)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#d7b45f] px-5 py-2.5 text-xs font-black uppercase text-[#14170f] hover:bg-[#e7ca7e] transition shadow-lg shadow-[#d7b45f]/25"
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] transition shadow-sm"
                       >
                         <Swords size={14} />
                         Create Private Room
                       </button>
                       <button
+                        type="button"
                         onClick={() => setShowJoinRoomModal(true)}
-                        className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
-                          isNight
-                            ? "border-white/20 bg-white/5 text-white hover:bg-white/10"
-                            : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-                        }`}
+                        className="inline-flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-white transition"
                       >
                         <Key size={14} />
                         Enter 6-Digit Code
@@ -1807,16 +1839,10 @@ export default function Arena() {
                     </div>
                   </div>
 
-                  <div
-                    className={`rounded-2xl border p-5 ${
-                      isNight ? "border-white/10 bg-black/40" : "border-amber-200 bg-white shadow-sm"
-                    }`}
-                  >
+                  <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-5">
                     <div className="flex items-center justify-between mb-2">
-                      <p className={`text-xs font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
-                        Quick Join Room
-                      </p>
-                      <span className="text-[10px] text-[#788071] font-mono">6 Digits</span>
+                      <p className="text-xs font-bold text-[#0A0E1A]">Quick Join Room</p>
+                      <span className="text-[10px] text-[#5A6478] font-mono">6 Digits</span>
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -1828,43 +1854,37 @@ export default function Arena() {
                           setRoomError("");
                         }}
                         placeholder="e.g. 849201"
-                        className="flex-1 rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-center font-mono text-sm font-black tracking-widest text-[#d7b45f] uppercase placeholder:text-[#788071] focus:border-[#d7b45f] focus:outline-none"
+                        className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-[#E5322D] uppercase placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:outline-none"
                       />
                       <button
+                        type="button"
                         onClick={() => handleJoinPrivateRoom(joinRoomCodeInput)}
                         disabled={isJoiningRoom || !joinRoomCodeInput.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#d7b45f] px-4 py-2 text-xs font-black uppercase text-[#14170f] hover:bg-[#e7ca7e] transition shadow-md shadow-[#d7b45f]/20 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] transition disabled:opacity-50"
                       >
                         {isJoiningRoom ? <Loader2 size={13} className="animate-spin" /> : <ArrowRight size={14} />}
                         Join
                       </button>
                     </div>
                     {roomError && (
-                      <p className="mt-2 text-[11px] font-semibold text-rose-400">
-                        {roomError}
-                      </p>
+                      <p className="mt-2 text-[11px] font-semibold text-[#B91C1C]">{roomError}</p>
                     )}
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* Tabs for History and Leaderboard */}
-            <section className="mt-12">
-              <div className="flex items-center justify-between mb-4">
-                <div
-                  className={`flex items-center gap-2 rounded-xl p-1 border ${
-                    isNight ? "bg-white/5 border-white/10" : "bg-slate-100 border-slate-200"
-                  }`}
-                >
+            {/* History & Leaderboard */}
+            <section className="mt-10">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-1.5 rounded-xl p-1 border border-[#E5E7EB] bg-white">
                   <button
+                    type="button"
                     onClick={() => setActiveTab("history")}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                       activeTab === "history"
-                        ? "bg-[#c5ff55] text-[#14170f]"
-                        : isNight
-                        ? "text-[#aab1a1] hover:text-white"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-[#E5322D] text-white"
+                        : "text-[#5A6478] hover:text-[#0A0E1A]"
                     }`}
                   >
                     <Trophy size={14} />
@@ -1872,13 +1892,12 @@ export default function Arena() {
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setActiveTab("leaderboard")}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                       activeTab === "leaderboard"
-                        ? "bg-[#c5ff55] text-[#14170f]"
-                        : isNight
-                        ? "text-[#aab1a1] hover:text-white"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-[#E5322D] text-white"
+                        : "text-[#5A6478] hover:text-[#0A0E1A]"
                     }`}
                   >
                     <Medal size={14} />
@@ -1887,13 +1906,12 @@ export default function Arena() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
                     loadPastDuels();
                     loadLeaderboard();
                   }}
-                  className={`inline-flex items-center gap-1 text-xs transition ${
-                    isNight ? "text-[#788071] hover:text-[#c5ff55]" : "text-slate-500 hover:text-emerald-600"
-                  }`}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A6478] hover:text-[#E5322D] transition"
                 >
                   <RefreshCw size={13} />
                   Refresh
@@ -1901,176 +1919,112 @@ export default function Arena() {
               </div>
 
               {activeTab === "history" ? (
-                <div
-                  className={`rounded-2xl border overflow-hidden transition-colors duration-200 ${
-                    isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white shadow-sm"
-                  }`}
-                >
+                <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden shadow-2xs">
                   {myDuels.length === 0 ? (
-                    <div className={`p-8 text-center text-xs ${isNight ? "text-[#aab1a1]" : "text-slate-500"}`}>
+                    <div className="p-8 text-center text-xs text-[#5A6478]">
                       No duel records yet. Queue a match above to start your 1v1 record!
                     </div>
                   ) : (
-                    <table className="w-full text-left text-xs">
-                      <thead
-                        className={`uppercase tracking-wider text-[10px] border-b ${
-                          isNight ? "bg-black/40 text-[#788071] border-white/10" : "bg-slate-50 text-slate-500 border-slate-200"
-                        }`}
-                      >
-                        <tr>
-                          <th className="py-3 px-4">Duel ID</th>
-                          <th className="py-3 px-4">Opponent</th>
-                          <th className="py-3 px-4 text-center">Status</th>
-                          <th className="py-3 px-4 text-center">Problem</th>
-                          <th className="py-3 px-4 text-center">Replay & Analytics</th>
-                          <th className="py-3 px-4 text-right">Outcome</th>
-                        </tr>
-                      </thead>
-                      <tbody className={`divide-y ${isNight ? "divide-white/10" : "divide-slate-100"}`}>
-                        {/* Demo duel row so user can test replay immediately */}
-                        <tr className={isNight ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"}>
-                          <td className="py-3 px-4 font-mono text-[#c5ff55]">#D-1092</td>
-                          <td className={`py-3 px-4 font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
-                            Sneha Sharma (BITS Pilani)
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <span className="rounded-md px-2 py-0.5 text-[10px] font-bold bg-[#c5ff55]/15 text-[#c5ff55] border border-[#c5ff55]/30">
-                              VERIFIED 1v1
-                            </span>
-                          </td>
-                          <td className={`py-3 px-4 text-center ${isNight ? "text-[#aab1a1]" : "text-slate-500"}`}>
-                            Maximum Subarray Sum (Kadane)
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <button
-                              onClick={() => handleOpenReplay({ id: 1092, opponentName: "Sneha Sharma" })}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c5ff55]/30 bg-[#c5ff55]/10 px-2.5 py-1 text-[11px] font-black uppercase text-[#c5ff55] hover:bg-[#c5ff55]/20 transition shadow-sm"
-                            >
-                              <Play size={11} /> Watch Replay
-                            </button>
-                          </td>
-                          <td className="py-3 px-4 text-right font-black text-emerald-400">
-                            Victory (+34)
-                          </td>
-                        </tr>
-
-                        {myDuels.map((duel) => {
-                          const isWinner = duel.winnerId === user?.id;
-                          return (
-                            <tr
-                              key={duel.id}
-                              className={isNight ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"}
-                            >
-                              <td className="py-3 px-4 font-mono text-[#c5ff55]">
-                                #{duel.id}
-                              </td>
-                              <td className={`py-3 px-4 font-bold ${isNight ? "text-white" : "text-slate-900"}`}>
-                                {duel.opponentName || `Knight #${duel.opponentId || "Rival"}`}
-                              </td>
-                              <td className="py-3 px-4 text-center">
-                                <span
-                                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                                    isNight ? "bg-white/10 text-white" : "bg-slate-100 text-slate-800"
-                                  }`}
-                                >
-                                  {duel.status || "COMPLETED"}
-                                </span>
-                              </td>
-                              <td className={`py-3 px-4 text-center ${isNight ? "text-[#aab1a1]" : "text-slate-500"}`}>
-                                {duel.problemTitle || `Problem #${duel.problemId || "1"}`}
-                              </td>
-                              <td className="py-3 px-4 text-center">
-                                <button
-                                  onClick={() => handleOpenReplay(duel)}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c5ff55]/30 bg-[#c5ff55]/10 px-2.5 py-1 text-[11px] font-black uppercase text-[#c5ff55] hover:bg-[#c5ff55]/20 transition"
-                                >
-                                  <Play size={11} /> Watch Replay
-                                </button>
-                              </td>
-                              <td className="py-3 px-4 text-right font-black">
-                                <span
-                                  className={
-                                    isWinner
-                                      ? "text-emerald-400"
-                                      : duel.status === "ACTIVE"
-                                      ? "text-amber-500"
-                                      : "text-rose-500"
-                                  }
-                                >
-                                  {isWinner ? "Won (+25)" : duel.status === "ACTIVE" ? "Active" : "Completed"}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    <div className="w-full overflow-x-auto">
+                      <table className="w-full min-w-[680px] text-left text-xs">
+                        <thead className="uppercase tracking-wider text-[11px] font-mono border-b border-[#E5E7EB] bg-[#F8FAFC] text-[#5A6478]">
+                          <tr>
+                            <th className="py-3.5 px-4">Duel ID</th>
+                            <th className="py-3.5 px-4">Opponent</th>
+                            <th className="py-3.5 px-4 text-center">Status</th>
+                            <th className="py-3.5 px-4 text-center">Problem</th>
+                            <th className="py-3.5 px-4 text-center">Replay</th>
+                            <th className="py-3.5 px-4 text-right">Outcome</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E5E7EB]">
+                          {myDuels.map((duel) => {
+                            const isWinner = duel.winnerId === user?.id;
+                            return (
+                              <tr key={duel.id} className="hover:bg-[#F8FAFC]">
+                                <td className="py-3.5 px-4 font-mono font-bold text-[#E5322D]">#{duel.id}</td>
+                                <td className="py-3.5 px-4 font-semibold text-[#0A0E1A]">
+                                  {duel.opponentName || `Knight #${duel.opponentId || "Rival"}`}
+                                </td>
+                                <td className="py-3.5 px-4 text-center">
+                                  <span className="rounded-full bg-[#F4F5F8] px-2.5 py-0.5 text-[10px] font-bold text-[#5A6478]">
+                                    {duel.status || "COMPLETED"}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-center text-[#5A6478]">
+                                  {duel.problemTitle || `Problem #${duel.problemId || "1"}`}
+                                </td>
+                                <td className="py-3.5 px-4 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReplay(duel)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold text-[#E5322D] hover:bg-[#E5322D] hover:text-white transition"
+                                  >
+                                    <Play size={11} /> Watch Replay
+                                  </button>
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-bold">
+                                  <span
+                                    className={
+                                      isWinner
+                                        ? "text-[#059669]"
+                                        : duel.status === "ACTIVE"
+                                        ? "text-[#D97706]"
+                                        : "text-[#E5322D]"
+                                    }
+                                  >
+                                    {isWinner ? "Won (+25)" : duel.status === "ACTIVE" ? "Active" : "Completed"}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               ) : (
-                <div
-                  className={`rounded-2xl border overflow-hidden transition-colors duration-200 ${
-                    isNight ? "border-white/10 bg-[#161a14]" : "border-slate-200 bg-white shadow-sm"
-                  }`}
-                >
+                <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden shadow-2xs">
                   {loadingLeaderboard ? (
-                    <div className={`p-8 text-center text-xs flex items-center justify-center gap-2 ${
-                      isNight ? "text-[#aab1a1]" : "text-slate-500"
-                    }`}>
-                      <Loader2 size={16} className="animate-spin text-[#c5ff55]" />
+                    <div className="p-8 text-center text-xs flex items-center justify-center gap-2 text-[#5A6478]">
+                      <Loader2 size={16} className="animate-spin text-[#E5322D]" />
                       Loading Arena Champions...
                     </div>
                   ) : duelLeaderboard.length === 0 ? (
-                    <div className={`p-8 text-center text-xs ${isNight ? "text-[#aab1a1]" : "text-slate-500"}`}>
+                    <div className="p-8 text-center text-xs text-[#5A6478]">
                       No duel records found on the leaderboard yet.
                     </div>
                   ) : (
-                    <table className="w-full text-left text-xs">
-                      <thead
-                        className={`uppercase tracking-wider text-[10px] border-b ${
-                          isNight ? "bg-black/40 text-[#788071] border-white/10" : "bg-slate-50 text-slate-500 border-slate-200"
-                        }`}
-                      >
-                        <tr>
-                          <th className="py-3 px-4">Rank</th>
-                          <th className="py-3 px-4">Knight</th>
-                          <th className="py-3 px-4 text-center">Duels Won</th>
-                          <th className="py-3 px-4 text-right">Arena Rating</th>
-                        </tr>
-                      </thead>
-                      <tbody className={`divide-y ${isNight ? "divide-white/10" : "divide-slate-100"}`}>
-                        {duelLeaderboard.map((champ, idx) => (
-                          <tr
-                            key={champ.userId || idx}
-                            className={isNight ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"}
-                          >
-                            <td className="py-3 px-4 font-mono font-bold text-[#c5ff55]">
-                              #{idx + 1}
-                            </td>
-                            <td className={`py-3 px-4 font-bold flex items-center gap-2 ${
-                              isNight ? "text-white" : "text-slate-900"
-                            }`}>
-                              <span
-                                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] ${
-                                  isNight ? "bg-white/10 text-white" : "bg-slate-200 text-slate-800"
-                                }`}
-                              >
-                                {champ.name ? champ.name.slice(0, 2).toUpperCase() : "K"}
-                              </span>
-                              {champ.name || `Knight #${champ.userId}`}
-                            </td>
-                            <td className={`py-3 px-4 text-center ${isNight ? "text-[#aab1a1]" : "text-slate-500"}`}>
-                              {champ.wins ?? 0}
-                            </td>
-                            <td className={`py-3 px-4 text-right font-black ${
-                              isNight ? "text-white" : "text-slate-900"
-                            }`}>
-                              {champ.rating ?? 1200} Elo
-                            </td>
+                    <div className="w-full overflow-x-auto">
+                      <table className="w-full min-w-[540px] text-left text-xs">
+                        <thead className="uppercase tracking-wider text-[11px] font-mono border-b border-[#E5E7EB] bg-[#F8FAFC] text-[#5A6478]">
+                          <tr>
+                            <th className="py-3.5 px-4">Rank</th>
+                            <th className="py-3.5 px-4">Knight</th>
+                            <th className="py-3.5 px-4 text-center">Duels Won</th>
+                            <th className="py-3.5 px-4 text-right">Arena Rating</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-[#E5E7EB]">
+                          {duelLeaderboard.map((champ, idx) => (
+                            <tr key={champ.userId || idx} className="hover:bg-[#F8FAFC]">
+                              <td className="py-3.5 px-4 font-mono font-bold text-[#E5322D]">#{idx + 1}</td>
+                              <td className="py-3.5 px-4 font-semibold text-[#0A0E1A] flex items-center gap-2">
+                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F4F5F8] text-[10px] font-bold text-[#0A0E1A]">
+                                  {champ.name ? champ.name.slice(0, 2).toUpperCase() : "K"}
+                                </span>
+                                {champ.name || `Knight #${champ.userId}`}
+                              </td>
+                              <td className="py-3.5 px-4 text-center text-[#5A6478]">{champ.wins ?? 0}</td>
+                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0A0E1A]">
+                                {champ.rating ?? "—"} Elo
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               )}
@@ -2081,26 +2035,28 @@ export default function Arena() {
 
       {/* SECURITY WARNING MODAL */}
       {showWarningModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-[#161a14] p-6 text-center shadow-2xl">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 mb-3 shadow-lg shadow-amber-400/10">
-              <AlertCircle size={34} />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4">
+          <div className="w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-amber-300 bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 border border-amber-200 text-[#D97706] mb-3">
+              <AlertCircle size={30} />
             </div>
-            <span className="inline-block rounded-full bg-amber-400/20 border border-amber-400/30 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amber-300 mb-2">
+            <span className="inline-block rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#B45309] mb-2">
               Duel Security Strike {strikes} of 3
             </span>
-            <h3 className="text-xl font-black text-white">Tab Switch / Fullscreen Exit Detected</h3>
-            <p className="text-xs text-[#d0d6c9] mt-2 mb-4 leading-relaxed">
+            <h3 className="font-heading text-xl font-bold text-[#0A0E1A]">
+              Tab Switch / Fullscreen Exit Detected
+            </h3>
+            <p className="text-xs text-[#5A6478] mt-2 mb-4 leading-relaxed">
               {warningMessage || "You left fullscreen mode or switched away from the live duel battle."}
-              <br />
-              <strong className="text-rose-400 mt-2 block font-bold">
+              <strong className="text-[#B91C1C] mt-2 block font-semibold">
                 {3 - strikes > 0
-                  ? `⚠️ You have ${3 - strikes} warning(s) remaining! If you exit again, you will instantly forfeit the duel.`
-                  : `🚨 FINAL WARNING REACHED! One more violation and your match is forfeited immediately.`}
+                  ? `You have ${3 - strikes} warning(s) remaining before automatic forfeit.`
+                  : "FINAL WARNING: One more violation forfeits the match immediately."}
               </strong>
             </p>
 
             <button
+              type="button"
               onClick={async () => {
                 setShowWarningModal(false);
                 try {
@@ -2109,7 +2065,7 @@ export default function Arena() {
                   }
                 } catch {}
               }}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-6 py-3 text-xs font-black uppercase text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-6 py-3 text-xs font-semibold text-white hover:bg-[#D32F2F] transition"
             >
               <Zap size={14} />
               Resume Fullscreen &amp; Return to Duel
@@ -2118,93 +2074,92 @@ export default function Arena() {
         </div>
       )}
 
-      {/* 1v1 DUEL POST-MATCH ANALYTICS & CODE PLAYBACK VIDEO SCREEN MODAL (Feature 10) */}
+      {/* 1v1 DUEL REPLAY MODAL */}
       {showReplayModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-in fade-in">
-          <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-2xl space-y-6">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/50 backdrop-blur-sm p-4">
+          <div className="w-full max-w-[min(960px,calc(100vw-2rem))] max-h-[82dvh] overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#c5ff55]/10 border border-[#c5ff55]/30 text-[#c5ff55]">
-                  <Play size={22} />
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#E5322D]">
+                  <Play size={20} />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-white flex items-center gap-2">
-                    1v1 Duel Playback &amp; Match Insights
-                    <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-black uppercase text-emerald-400">
-                      Duel #{selectedDuelForReplay?.id || 1092} Verified
+                  <h3 className="font-heading text-lg font-bold text-[#0A0E1A] flex flex-wrap items-center gap-2">
+                    1v1 Duel Playback &amp; Insights
+                    <span className="rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#065F46]">
+                      Duel #{selectedDuelForReplay?.id || "—"}
                     </span>
                   </h3>
-                  <p className="text-xs text-[#aab1a1]">
-                    Opponent: <strong className="text-white">{selectedDuelForReplay?.opponentName || "Sneha Sharma"}</strong> • Keystroke-by-keystroke playback and speed telemetry
+                  <p className="text-xs text-[#5A6478]">
+                    Opponent: <strong className="text-[#0A0E1A]">{selectedDuelForReplay?.opponentName || "Unknown"}</strong>
                   </p>
                 </div>
               </div>
 
               <button
+                type="button"
                 onClick={() => {
                   setShowReplayModal(false);
                   setIsPlayingReplay(false);
                 }}
-                className="rounded-xl border border-white/10 bg-white/5 p-2 text-[#788071] hover:text-white hover:bg-white/10 transition"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#5A6478] hover:text-[#0A0E1A] transition"
                 aria-label="Close replay modal"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* Telemetry Metrics Bar */}
+            {!replayData ? (
+              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-10 text-center text-xs text-[#5A6478]">
+                No recorded playback telemetry was stored for this duel yet.
+              </div>
+            ) : (
+              <>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Time to First Pass</span>
-                <p className="mt-1 text-xl font-black text-emerald-400">
-                  02:22 <span className="text-xs font-normal text-[#788071]">(Opponent: 03:35)</span>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#5A6478]">Time to Pass</span>
+                <p className="font-heading mt-1 text-xl font-extrabold text-[#059669]">
+                  {replayInsights?.timeToPass || "—"}
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#c5ff55] font-bold">+73 seconds faster</p>
               </div>
-
-              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Typing Velocity</span>
-                <p className="mt-1 text-xl font-black text-white">
-                  76 WPM <span className="text-xs font-normal text-[#788071]">(Opponent: 58)</span>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#5A6478]">Typing Velocity</span>
+                <p className="font-heading mt-1 text-xl font-extrabold text-[#0A0E1A]">
+                  {replayInsights?.typingVelocity ? `${replayInsights.typingVelocity} WPM` : "—"}
                 </p>
-                <p className="mt-0.5 text-[10px] text-emerald-400 font-bold">+31% typing speed</p>
               </div>
-
-              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Keystroke Efficiency</span>
-                <p className="mt-1 text-xl font-black text-[#c5ff55]">
-                  94% <span className="text-xs font-normal text-[#788071]">(Clean inputs)</span>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#5A6478]">Efficiency</span>
+                <p className="font-heading mt-1 text-xl font-extrabold text-[#E5322D]">
+                  {replayInsights?.efficiency ? `${replayInsights.efficiency}%` : "—"}
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#788071]">Minimal backspacing</p>
               </div>
-
-              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#788071]">Test Run Attempts</span>
-                <p className="mt-1 text-xl font-black text-white">
-                  1 Pass <span className="text-xs font-normal text-[#788071]">(Opponent: 3)</span>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#5A6478]">Attempts</span>
+                <p className="font-heading mt-1 text-xl font-extrabold text-[#0A0E1A]">
+                  {replayInsights?.attempts ?? "—"}
                 </p>
-                <p className="mt-0.5 text-[10px] text-emerald-400 font-bold">First submission accepted</p>
               </div>
             </div>
 
-            {/* Video Scrubber Controller Bar */}
-            <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs font-bold text-white">
+            {/* Scrubber */}
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-bold text-[#0A0E1A]">
                 <span className="flex items-center gap-2">
-                  <Play size={13} className="text-[#c5ff55]" />
-                  Code Playback Scrubber (Checkpoint {currentFrameIdx + 1} of {replayData?.frames?.length || 3})
+                  <Play size={13} className="text-[#E5322D]" />
+                  Playback Checkpoint {currentFrameIdx + 1} of {replayData?.frames?.length || 1}
                 </span>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {[1, 2, 4].map((spd) => (
                     <button
+                      type="button"
                       key={spd}
                       onClick={() => setReplaySpeed(spd)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-black uppercase transition ${
+                      className={`rounded-lg px-2.5 py-1 text-[10px] font-mono font-bold transition ${
                         replaySpeed === spd
-                          ? "bg-[#c5ff55] text-[#14170f]"
-                          : "bg-white/5 text-[#aab1a1] hover:text-white"
+                          ? "bg-[#E5322D] text-white"
+                          : "bg-white border border-[#E5E7EB] text-[#5A6478]"
                       }`}
                     >
                       {spd}x
@@ -2215,98 +2170,84 @@ export default function Arena() {
 
               <div className="flex items-center gap-4">
                 <button
+                  type="button"
                   onClick={() => setIsPlayingReplay((prev) => !prev)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c5ff55] text-[#14170f] hover:bg-[#d5ff83] transition shadow-md shadow-[#c5ff55]/20"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5322D] text-white hover:bg-[#D32F2F] transition"
                 >
-                  {isPlayingReplay ? <Pause size={18} /> : <Play size={18} />}
+                  {isPlayingReplay ? <Pause size={16} /> : <Play size={16} />}
                 </button>
 
                 <input
                   type="range"
                   min={0}
-                  max={Math.max(0, (replayData?.frames?.length || 3) - 1)}
+                  max={Math.max(0, (replayData?.frames?.length || 1) - 1)}
                   value={currentFrameIdx}
                   onChange={(e) => {
                     setCurrentFrameIdx(Number(e.target.value));
                     setIsPlayingReplay(false);
                   }}
-                  className="w-full accent-[#c5ff55] cursor-pointer"
+                  className="w-full touch-none accent-[#E5322D] cursor-pointer"
                 />
 
-                <span className="font-mono text-xs text-[#c5ff55] shrink-0">
+                <span className="font-mono text-xs font-bold text-[#0A0E1A] shrink-0">
                   {replayData?.frames?.[currentFrameIdx]?.timestamp
                     ? `0${Math.floor(replayData.frames[currentFrameIdx].timestamp / 60)}:${(replayData.frames[currentFrameIdx].timestamp % 60).toString().padStart(2, "0")}`
-                    : "02:22"}
+                    : "00:00"}
                 </span>
               </div>
             </div>
 
-            {/* Side-by-Side Dual Code Windows */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Player 1 Window (You) */}
-              <div className="rounded-2xl border border-[#c5ff55]/30 bg-black/80 overflow-hidden shadow-lg">
-                <div className="flex items-center justify-between border-b border-white/10 bg-[#121610] px-4 py-2.5 text-xs">
-                  <span className="font-bold text-white flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-[#c5ff55] animate-ping" />
-                    You (Java)
-                  </span>
-                  <span className="font-mono text-[#c5ff55] text-[11px]">
-                    {replayData?.frames?.[currentFrameIdx]?.p1Length || 240} chars typed
+              <div className="rounded-xl border border-[#1F2A3F] bg-[#131A2A] overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[#1F2A3F] bg-[#0F1523] px-4 py-2.5 text-xs">
+                  <span className="font-semibold text-white">You</span>
+                  <span className="font-mono text-[#00E5A0] text-[11px]">
+                    {replayData?.frames?.[currentFrameIdx]?.p1Length ?? 0} chars
                   </span>
                 </div>
-                <pre className="p-4 font-mono text-xs text-[#c5ff55] overflow-x-auto min-h-[220px] leading-relaxed">
-                  {replayData?.frames?.[currentFrameIdx]?.p1Code || replayData?.p1FinalCode || "// Replaying code..."}
-                  <span className="animate-pulse font-black text-white">|</span>
+                <pre className="p-4 font-mono text-xs text-[#00E5A0] overflow-x-auto min-h-[200px] leading-relaxed">
+                  {replayData?.frames?.[currentFrameIdx]?.p1Code || replayData?.p1FinalCode || "// No frame code"}
                 </pre>
               </div>
 
-              {/* Player 2 Window (Opponent) */}
-              <div className="rounded-2xl border border-white/10 bg-black/80 overflow-hidden shadow-lg">
-                <div className="flex items-center justify-between border-b border-white/10 bg-[#121610] px-4 py-2.5 text-xs">
-                  <span className="font-bold text-white flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-cyan-400" />
-                    Opponent: {selectedDuelForReplay?.opponentName || "Sneha Sharma"} (C++)
+              <div className="rounded-xl border border-[#1F2A3F] bg-[#131A2A] overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[#1F2A3F] bg-[#0F1523] px-4 py-2.5 text-xs">
+                  <span className="font-semibold text-white">
+                    Opponent: {selectedDuelForReplay?.opponentName || "Opponent"}
                   </span>
-                  <span className="font-mono text-cyan-400 text-[11px]">
-                    {replayData?.frames?.[currentFrameIdx]?.p2Length || 180} chars typed
+                  <span className="font-mono text-sky-400 text-[11px]">
+                    {replayData?.frames?.[currentFrameIdx]?.p2Length ?? 0} chars
                   </span>
                 </div>
-                <pre className="p-4 font-mono text-xs text-cyan-300 overflow-x-auto min-h-[220px] leading-relaxed">
-                  {replayData?.frames?.[currentFrameIdx]?.p2Code || replayData?.p2FinalCode || "// Opponent code replay..."}
-                  <span className="animate-pulse font-black text-cyan-200">|</span>
+                <pre className="p-4 font-mono text-xs text-sky-300 overflow-x-auto min-h-[200px] leading-relaxed">
+                  {replayData?.frames?.[currentFrameIdx]?.p2Code || replayData?.p2FinalCode || "// No frame code"}
                 </pre>
               </div>
             </div>
 
-            {/* Speed Comparison Graph Progress */}
-            <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#788071] mb-3">
-                Typing Acceleration &amp; Testcase Pass Velocity Timeline
+            {Array.isArray(replayInsights?.speedComparisonGraph) && replayInsights.speedComparisonGraph.length > 0 && (
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+              <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-[#5A6478] mb-3">
+                Typing Acceleration &amp; Testcase Velocity
               </h4>
               <div className="space-y-3">
-                {(replayInsights?.speedComparisonGraph || [
-                  { time: "00:30", p1Chars: 45, p2Chars: 30 },
-                  { time: "01:00", p1Chars: 120, p2Chars: 95 },
-                  { time: "01:30", p1Chars: 195, p2Chars: 140 },
-                  { time: "02:22", p1Chars: 270, p2Chars: 210, event: "You Passed All 5 Test Cases (First Pass Win)" },
-                  { time: "03:35", p1Chars: 270, p2Chars: 255, event: "Opponent Passed All 5 Test Cases" },
-                ]).map((pt, idx) => (
+                {replayInsights.speedComparisonGraph.map((pt, idx) => (
                   <div key={idx} className="flex items-center gap-3 text-xs">
-                    <span className="font-mono text-[#788071] w-12 shrink-0">{pt.time}</span>
+                    <span className="font-mono text-[#5A6478] w-12 shrink-0">{pt.time}</span>
                     <div className="flex-1 space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] w-8 text-[#aab1a1]">You:</span>
-                        <div className="h-2 bg-[#c5ff55] rounded-full" style={{ width: `${Math.min(100, (pt.p1Chars / 300) * 100)}%` }} />
-                        <span className="text-[10px] font-mono text-[#c5ff55]">{pt.p1Chars} ch</span>
+                        <span className="text-[10px] w-9 text-[#0A0E1A] font-semibold">You:</span>
+                        <div className="h-2 bg-[#E5322D] rounded-full" style={{ width: `${Math.min(100, (pt.p1Chars / 300) * 100)}%` }} />
+                        <span className="text-[10px] font-mono text-[#E5322D]">{pt.p1Chars} ch</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] w-8 text-[#788071]">Rival:</span>
-                        <div className="h-2 bg-cyan-500/70 rounded-full" style={{ width: `${Math.min(100, (pt.p2Chars / 300) * 100)}%` }} />
-                        <span className="text-[10px] font-mono text-cyan-400">{pt.p2Chars} ch</span>
+                        <span className="text-[10px] w-9 text-[#5A6478]">Rival:</span>
+                        <div className="h-2 bg-[#2563EB] rounded-full" style={{ width: `${Math.min(100, (pt.p2Chars / 300) * 100)}%` }} />
+                        <span className="text-[10px] font-mono text-[#2563EB]">{pt.p2Chars} ch</span>
                       </div>
                     </div>
                     {pt.event && (
-                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-black text-emerald-400 shrink-0">
+                      <span className="rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-semibold text-[#065F46] shrink-0">
                         {pt.event}
                       </span>
                     )}
@@ -2314,6 +2255,9 @@ export default function Arena() {
                 ))}
               </div>
             </div>
+            )}
+            </>
+            )}
           </div>
         </div>
       )}

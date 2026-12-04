@@ -20,7 +20,7 @@ public class KnownSnippet implements Serializable {
     private String snippetHash;
 
     @Lob
-    @Column(name = "snippet_text")
+    @Column(name = "snippet_text", columnDefinition = "LONGTEXT")
     private String snippetText;
 
     @Column(name = "source")

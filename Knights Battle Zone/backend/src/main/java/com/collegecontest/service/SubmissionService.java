@@ -203,12 +203,13 @@ public class SubmissionService {
         }
     }
 
+    @Transactional
     public SubmissionDTO submitCode(SubmissionDTO dto, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found with email: " + userEmail));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found with email: " + userEmail));
 
         Problem problem = problemRepository.findById(dto.getProblemId())
-                .orElseThrow(() -> new RuntimeException("Problem not found with id: " + dto.getProblemId()));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Problem not found with id: " + dto.getProblemId()));
         validateContestAttemptWindow(problem, user.getId());
 
         Submission submission = new Submission();
@@ -270,12 +271,13 @@ public class SubmissionService {
         return out;
     }
 
+    @Transactional
     public SubmissionDTO runCode(SubmissionDTO dto, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found with email: " + userEmail));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found with email: " + userEmail));
 
         Problem problem = problemRepository.findById(dto.getProblemId())
-                .orElseThrow(() -> new RuntimeException("Problem not found with id: " + dto.getProblemId()));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Problem not found with id: " + dto.getProblemId()));
 
         validateContestAttemptWindow(problem, user.getId());
 
@@ -474,38 +476,38 @@ public class SubmissionService {
         }
     }
 
+    @Transactional(readOnly = true)
     public List<SubmissionDTO> getSubmissionsByUser(String email) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found with email: " + email));
-        return submissionRepository.findByUserIdOrderBySubmittedAtDesc(user.getId()).stream().map(s -> {
-            SubmissionDTO dto = new SubmissionDTO();
-            dto.setId(s.getId());
-            dto.setProblemId(s.getProblem().getId());
-            dto.setCode(s.getCode());
-            dto.setLanguage(s.getLanguage());
-            dto.setStatus(s.getStatus());
-            dto.setOutput(s.getOutput());
-            dto.setJudgeSubmissionId(s.getJudgeSubmissionId());
-            dto.setExecutionTime(s.getExecutionTime());
-            dto.setSubmittedAt(s.getSubmittedAt());
-            return dto;
-        }).toList();
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found with email: " + email));
+        return submissionRepository.findByUserIdOrderBySubmittedAtDesc(user.getId())
+                .stream()
+                .map(this::toSubmissionDTO)
+                .toList();
     }
 
-    public List<SubmissionDTO> getSubmissionsByProblem(Long problemId) {
-        return submissionRepository.findByProblemIdOrderBySubmittedAtDesc(problemId).stream().map(s -> {
-            SubmissionDTO dto = new SubmissionDTO();
-            dto.setId(s.getId());
-            dto.setProblemId(s.getProblem().getId());
-            dto.setCode(s.getCode());
-            dto.setLanguage(s.getLanguage());
-            dto.setStatus(s.getStatus());
-            dto.setOutput(s.getOutput());
-            dto.setJudgeSubmissionId(s.getJudgeSubmissionId());
-            dto.setExecutionTime(s.getExecutionTime());
-            dto.setSubmittedAt(s.getSubmittedAt());
-            return dto;
-        }).toList();
+    @Transactional(readOnly = true)
+    public List<SubmissionDTO> getSubmissionsByProblem(Long problemId, String requesterEmail) {
+        User requester = userRepository.findByEmail(requesterEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        List<Submission> submissions = requester.getRole() == com.collegecontest.model.Role.ADMIN
+                ? submissionRepository.findByProblemIdOrderBySubmittedAtDesc(problemId)
+                : submissionRepository.findByUserIdAndProblemIdOrderBySubmittedAtDesc(requester.getId(), problemId);
+        return submissions.stream().map(this::toSubmissionDTO).toList();
+    }
+
+    private SubmissionDTO toSubmissionDTO(Submission s) {
+        SubmissionDTO dto = new SubmissionDTO();
+        dto.setId(s.getId());
+        dto.setProblemId(s.getProblem().getId());
+        dto.setCode(s.getCode());
+        dto.setLanguage(s.getLanguage());
+        dto.setStatus(s.getStatus());
+        dto.setOutput(s.getOutput());
+        dto.setJudgeSubmissionId(s.getJudgeSubmissionId());
+        dto.setExecutionTime(s.getExecutionTime());
+        dto.setSubmittedAt(s.getSubmittedAt());
+        return dto;
     }
 
     private ExecutionResult evaluateAgainstSample(Problem problem, String code, String language) {

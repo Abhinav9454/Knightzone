@@ -76,7 +76,7 @@ public class QuizController {
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Update quiz details/questions", responses = {
             @ApiResponse(responseCode = "200", description = "Quiz updated") })
-    public QuizDTO updateQuiz(@PathVariable Long id, @RequestBody QuizDTO quizDTO) {
+    public QuizDTO updateQuiz(@PathVariable Long id, @RequestBody @jakarta.validation.Valid QuizDTO quizDTO) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);

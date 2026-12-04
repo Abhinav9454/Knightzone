@@ -23,6 +23,7 @@ import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -66,7 +67,16 @@ public class AuthService {
     @Autowired
     private GoogleIdentityService googleIdentityService;
 
+    @Autowired(required = false)
+    private SystemConfigService systemConfigService;
+
     public AuthResponse register(RegistrationRequest req) {
+        if (systemConfigService != null && !systemConfigService.isRegistrationOpen()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "New user registrations are currently closed by administrator"
+            );
+        }
         String normalizedEmail = normalizeEmail(req.getEmail());
 
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
@@ -83,6 +93,9 @@ public class AuthService {
         user.setPassword(passwordEncoder.encode(req.getPassword()));
         user.setRole(Role.USER);
         user.setPublicUserId(userPublicIdService.generateUniquePublicUserId());
+        if (req.getCollege() != null && !req.getCollege().isBlank()) {
+            user.setCollege(req.getCollege().trim());
+        }
 
         User savedUser = userRepository.save(user);
 
@@ -141,6 +154,7 @@ public class AuthService {
         return buildAuthResponse(user);
     }
 
+    @Transactional
     public AuthResponse refresh(RefreshTokenRequest req) {
         String rawRefreshToken = req.getRefreshToken().trim();
         if (rawRefreshToken.isEmpty()) {
@@ -163,6 +177,7 @@ public class AuthService {
         return buildAuthResponse(user);
     }
 
+    @Transactional
     public BasicMessageResponse logout(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             return new BasicMessageResponse("Logged out");
@@ -190,6 +205,7 @@ public class AuthService {
         return convertToUserDTO(user);
     }
 
+    @Transactional
     public ForgotPasswordResponse forgotPassword(ForgotPasswordRequest req) {
         String email = normalizeEmail(req.getEmail());
         User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
@@ -206,10 +222,11 @@ public class AuthService {
         resetToken.setExpiresAt(LocalDateTime.now().plusMinutes(PASSWORD_RESET_EXPIRY_MINUTES));
         passwordResetTokenRepository.save(resetToken);
 
-        String tokenForClient = isProduction() ? null : rawToken;
+        String tokenForClient = null;
         return new ForgotPasswordResponse(FORGOT_PASSWORD_GENERIC_MESSAGE, tokenForClient);
     }
 
+    @Transactional
     public BasicMessageResponse resetPassword(ResetPasswordRequest req) {
         String token = req.getToken().trim();
 
@@ -289,6 +306,12 @@ public class AuthService {
     }
 
     private User createGoogleUser(GoogleIdentityService.GoogleProfile googleProfile, String normalizedEmail) {
+        if (systemConfigService != null && !systemConfigService.isRegistrationOpen()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "New user registrations are currently closed by administrator"
+            );
+        }
         User user = new User();
         String displayName = googleProfile.name();
         if (displayName == null || displayName.isBlank()) {

@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.domain.Sort;
 // model imports removed; controllers use DTOs only
+import com.collegecontest.service.AuditLogService;
 import com.collegecontest.service.ContestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -28,6 +29,9 @@ public class ContestController {
 
     @Autowired
     private ContestService contestService;
+
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
 
     @GetMapping
     @Operation(summary = "List all contests", responses = {
@@ -78,7 +82,11 @@ public class ContestController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         String email = authentication.getName();
-        return contestService.createContest(contestDTO, email);
+        ContestDTO created = contestService.createContest(contestDTO, email);
+        if (auditLogService != null) {
+            auditLogService.record(email, "CREATE_CONTEST", "/contests/" + created.getId(), "SUCCESS", "Created contest: " + created.getTitle());
+        }
+        return created;
     }
 
     @PostMapping("/{contestId}/problems")
@@ -87,20 +95,28 @@ public class ContestController {
     @PreAuthorize("hasRole('ADMIN')")
     public ProblemDTO addProblem(@PathVariable Long contestId,
             @RequestBody @jakarta.validation.Valid ProblemDTO problemDTO) {
-        return contestService.addProblemToContest(contestId, problemDTO);
+        ProblemDTO added = contestService.addProblemToContest(contestId, problemDTO);
+        if (auditLogService != null) {
+            auditLogService.record("ADD_CONTEST_PROBLEM", "/contests/" + contestId + "/problems", "SUCCESS", "Added problem: " + added.getTitle());
+        }
+        return added;
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update contest timings/details", responses = {
             @ApiResponse(responseCode = "200", description = "Contest updated") })
     @PreAuthorize("hasRole('ADMIN')")
-    public ContestDTO updateContest(@PathVariable Long id, @RequestBody ContestDTO contestDTO) {
+    public ContestDTO updateContest(@PathVariable Long id, @RequestBody @jakarta.validation.Valid ContestDTO contestDTO) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         String email = authentication.getName();
-        return contestService.updateContest(id, contestDTO, email);
+        ContestDTO updated = contestService.updateContest(id, contestDTO, email);
+        if (auditLogService != null) {
+            auditLogService.record(email, "UPDATE_CONTEST", "/contests/" + id, "SUCCESS", "Updated contest: " + updated.getTitle());
+        }
+        return updated;
     }
 
     @DeleteMapping("/{id}")
@@ -114,6 +130,9 @@ public class ContestController {
         }
         String email = authentication.getName();
         contestService.deleteContest(id, email);
+        if (auditLogService != null) {
+            auditLogService.record(email, "DELETE_CONTEST", "/contests/" + id, "SUCCESS", "Deleted contest ID " + id);
+        }
         return ResponseEntity.noContent().build();
     }
 }

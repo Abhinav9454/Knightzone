@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   ShieldCheck,
@@ -6,23 +6,17 @@ import {
   FileText,
   CheckCircle2,
   AlertTriangle,
-  XCircle,
   Sparkles,
   ArrowRight,
-  RotateCcw,
   Briefcase,
-  Search,
-  ExternalLink,
   Target,
   FileCheck,
   BarChart3,
   Award,
-  Layers,
   Wand2,
   Download,
   Copy,
   Check,
-  Info,
   FileCode,
   Zap,
   Trash2,
@@ -30,15 +24,10 @@ import {
   ChevronRight,
   TrendingUp,
   Cpu,
-  Building2,
   UserCheck,
   RefreshCw,
-  Star,
-  Flame,
-  Eye,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
 import { resumeApi } from "../services/api";
 
 // Standard technical vocabulary taxonomy for ATS parsing
@@ -224,313 +213,21 @@ const TARGET_ROLES = [
   },
 ];
 
-// Presets for instant testing
-const RESUME_PRESETS = [
-  {
-    id: "fullstack",
-    title: "Senior Full-Stack & Systems",
-    role: "Java • Spring Boot • React • Distributed Systems",
-    expectedScore: 94,
-    grade: "A+",
-    content: `ALEX MORGAN
-Senior Full Stack & Distributed Systems Engineer
-Email: alex.morgan@techpulse.io | Phone: +1 (415) 892-4102 | Location: San Francisco, CA
-GitHub: https://github.com/alexmorgan-dev | Portfolio: https://alexmorgan.dev | LinkedIn: linkedin.com/in/alexmorgan-eng
-
-SUMMARY
-Results-driven Full Stack Engineer with 4+ years of experience architecting resilient microservices and high-throughput web applications. Expert in Java, Spring Boot, React, TypeScript, Redis, Docker, and PostgreSQL. Reduced latency by 45% and scaled services handling 500,000+ daily active users with 99.99% uptime.
-
-TECHNICAL SKILLS
-Languages: Java, JavaScript, TypeScript, Python, C++, SQL
-Frameworks & Libraries: Spring Boot, React, Node.js, Next.js, Tailwind CSS, Redux
-Databases & Caches: PostgreSQL, MySQL, Redis, MongoDB
-DevOps & Cloud: Docker, Kubernetes, AWS (S3, EC2, ECS), CI/CD, Git, RabbitMQ, Kafka
-Architecture: Microservices, RESTful APIs, Distributed Systems, Event-Driven Architecture, WebSockets
-
-EXPERIENCE
-Lead Software Engineer | Apex Cloud Systems | 2024 - Present
-• Architected event-driven microservices processing 500,000+ API requests daily with 99.99% uptime.
-• Reduced database query latency by 45% using Redis caching layers and optimized composite indexes.
-• Spearheaded migration from monolithic codebase to Spring Boot microservices, cutting deployment cycles by 60%.
-• Mentored 8 junior developers on code reviews, TDD practices, and clean architecture standards.
-
-Full Stack Software Engineer | Horizon Tech Labs | 2022 - 2024
-• Engineered scalable React & TypeScript web applications with responsive design and sub-100ms render speeds.
-• Designed RESTful APIs and WebSocket signaling channels for real-time multiplayer code duels.
-• Automated CI/CD pipelines via GitHub Actions and Docker, reducing build failures by 35%.
-
-PROJECTS
-High-Concurrency Algorithmic Arena
-• Built a real-time competitive programming & 1v1 duel platform with Spring Boot, WebSockets, and Redis.
-• Handled 10,000 concurrent websocket connections with sub-20ms packet round-trip time.
-
-Distributed ATS Resume Parser & Job Matcher
-• Developed multi-threaded document parsing engine analyzing PDF/DOCX resumes against corporate ATS heuristics.
-• Achieved 96% parsing accuracy across 50+ enterprise ATS schemas.
-
-EDUCATION
-Bachelor of Science in Computer Science & Engineering | UC Berkeley | 2018 - 2022 | GPA: 3.9/4.0`,
-  },
-  {
-    id: "ai_ml",
-    title: "AI & Machine Learning Engineer",
-    role: "Python • PyTorch • LLMs • FastAPI • CUDA",
-    expectedScore: 91,
-    grade: "A",
-    content: `AARAV SHARMA
-AI & Machine Learning Systems Engineer
-Email: aarav.sharma@mltech.ai | Phone: +91 9988776655 | Location: Bangalore, India
-GitHub: https://github.com/aaravsharma-ai | LinkedIn: linkedin.com/in/aaravsharma-ai
-
-SUMMARY
-Machine Learning Engineer specializing in Large Language Models (LLMs), deep learning pipeline optimization, and high-throughput model inference. Experienced in PyTorch, Python, FastAPI, Docker, and distributed GPU training clusters. Optimized model latency by 52% and deployed scalable vector search pipelines across 10M+ embeddings.
-
-TECHNICAL SKILLS
-Languages: Python, C++, SQL, TypeScript
-AI/ML Frameworks: PyTorch, Hugging Face Transformers, LangChain, vLLM, TensorRT
-Databases & Vector Stores: PostgreSQL, Redis, Pinecone, Milvus, Qdrant
-Cloud & Infrastructure: Docker, Kubernetes, AWS SageMaker, GCP, Linux, CI/CD, Git
-Architecture: Model Serving, Vector Search, Retrieval-Augmented Generation (RAG), REST API, Microservices
-
-EXPERIENCE
-Machine Learning Engineer | Apex AI Technologies | 2023 - Present
-• Engineered low-latency LLM inference pipelines with vLLM and TensorRT, reducing generation latency by 52%.
-• Built high-scale Retrieval-Augmented Generation (RAG) platform processing 100,000+ daily semantic queries.
-• Orchestrated multi-GPU fine-tuning runs using PyTorch FSDP across 8x A100 clusters, cutting training costs by 28%.
-
-AI Software Engineer | Cognitive Solutions | 2021 - 2023
-• Developed real-time document classification microservices using FastAPI, Python, and Docker.
-• Scaled semantic vector embeddings search across 10,000,000 records with sub-15ms query response time.
-
-PROJECTS
-DeepRAG - Enterprise Neural Search Engine
-• Built end-to-end question answering pipeline utilizing Hugging Face models and hybrid vector/keyword search.
-• Integrated Redis caching to achieve 99.8% cache hit rate on repetitive employee queries.
-
-EDUCATION
-Master of Science in Artificial Intelligence | 2019 - 2021 | GPA: 9.1/10
-Bachelor of Engineering in Computer Science | 2015 - 2019 | GPA: 8.7/10`,
-  },
-  {
-    id: "devops",
-    title: "Cloud & DevOps SRE",
-    role: "Kubernetes • AWS • Terraform • CI/CD • Go",
-    expectedScore: 90,
-    grade: "A",
-    content: `NEHA PATEL
-Senior DevOps & Site Reliability Engineer (SRE)
-Email: neha.patel@cloudops.net | Phone: +91 9123456780 | Location: Pune, India
-GitHub: https://github.com/nehapatel-sre | LinkedIn: linkedin.com/in/nehapatel-sre
-
-SUMMARY
-Senior SRE and Cloud Infrastructure Engineer with 5+ years of experience leading multi-region Kubernetes clusters and AWS infrastructure as code. Expert in Terraform, Docker, CI/CD pipelines, Prometheus, and microservice observability. Maintained 99.995% service availability and slashed cloud compute costs by 32%.
-
-TECHNICAL SKILLS
-Cloud Platforms: AWS (EKS, S3, RDS, CloudFront, Route53), GCP
-Containerization & Orchestration: Docker, Kubernetes, Helm, ArgoCD
-Infrastructure as Code: Terraform, Ansible
-CI/CD & Observability: GitHub Actions, Jenkins, Prometheus, Grafana, ELK Stack
-Languages: Go, Python, Bash, SQL, Git
-
-EXPERIENCE
-Lead Site Reliability Engineer | ScaleCloud Systems | 2023 - Present
-• Engineered multi-cluster Kubernetes platform hosting 120+ microservices across 3 AWS availability zones.
-• Automated zero-downtime deployment pipelines using ArgoCD and GitHub Actions, shrinking deployment time by 75%.
-• Spearheaded FinOps cloud optimization, reducing monthly AWS compute spend by $45,000 (32% reduction).
-
-DevOps Engineer | CloudNine Tech | 2020 - 2023
-• Formulated Terraform modules managing 100% of staging and production cloud infrastructure.
-• Deployed Prometheus & Grafana alerting framework monitoring 5,000+ service metrics with automated recovery scripts.
-
-EDUCATION
-Bachelor of Engineering in Information Technology | 2016 - 2020 | GPA: 8.8/10`,
-  },
-  {
-    id: "entry_level",
-    title: "Junior Developer (Needs Polish)",
-    role: "JavaScript • React • Node.js (Shows ATS Warnings)",
-    expectedScore: 68,
-    grade: "C",
-    content: `ROHAN VERMA
-Junior Software Developer
-Email: rohan.v@gmail.com | Phone: 9876543210
-Location: Mumbai
-
-OBJECTIVE
-Passionate and hardworking software developer looking for an entry level opportunity in a fast paced company. Eager to learn new technologies and contribute to team success.
-
-SKILLS
-HTML, CSS, JavaScript, React, Node.js, Express, MongoDB, Git
-
-EXPERIENCE
-Web Developer Intern | ABC Tech Solutions | 6 months
-• Worked on company website using React and CSS.
-• Helped senior developers with fixing bugs and writing code.
-• Participated in daily standup meetings and team discussions.
-• Responsible for database maintenance in MongoDB.
-
-COLLEGE PROJECTS
-E-Commerce Website
-• Built an online shopping portal using MERN stack.
-• Users can browse products and add items to shopping cart.
-• Used MongoDB to store product data.
-
-EDUCATION
-B.Tech in Computer Science | 2021 - 2025 | 7.5 CGPA`,
-  },
-];
-
-// Target Job Descriptions for matching
-const TARGET_JDS = [
-  {
-    id: "google",
-    company: "Google",
-    title: "Software Engineer III - Full Stack & Systems",
-    badge: "FAANG Tier",
-    content: `Software Engineer III, Full Stack - Google
-Responsibilities:
-• Design, develop, test, deploy, maintain, and enhance large-scale distributed software applications.
-• Build scalable user-facing web applications using React, TypeScript, and modern component systems.
-• Design robust backend microservices with Java, Spring Boot, Go, or Python.
-• Optimize database performance across PostgreSQL, MySQL, and distributed key-value stores like Redis.
-• Work with containerization (Docker, Kubernetes) and Google Cloud Platform (GCP).
-• Handle high-concurrency systems with automated CI/CD and unit/integration testing suites.
-
-Minimum Qualifications:
-• Bachelor's degree in Computer Science or equivalent practical experience.
-• 3+ years of experience with software development in Java, C++, Python, or JavaScript/TypeScript.
-• Experience with data structures, algorithms, and distributed system design.
-
-Preferred Qualifications:
-• Experience with Microservices, REST APIs, Redis, Docker, Kubernetes, CI/CD, and distributed caching.
-• Understanding of web performance optimization (INP, LCP, CLS) and scalable state management.`,
-  },
-  {
-    id: "amazon",
-    company: "Amazon AWS",
-    title: "Software Development Engineer II (SDE II)",
-    badge: "Cloud Scale",
-    content: `Software Development Engineer II (SDE II) - Amazon Web Services (AWS)
-Responsibilities:
-• Architect, implement, and maintain high-throughput backend microservices handling millions of transactions.
-• Apply Amazon Leadership Principles (Customer Obsession, Ownership, Bias for Action).
-• Build resilient distributed pipelines using Java, Spring Boot, Kafka, RabbitMQ, and AWS infrastructure.
-• Champion operational excellence, automated testing, and CI/CD best practices.
-• Optimize database queries across relational (PostgreSQL, MySQL) and NoSQL/Key-Value stores (DynamoDB, Redis).
-
-Basic Qualifications:
-• 3+ years of non-internship professional software development experience.
-• Strong proficiency in Java, Spring Boot, Microservices, and SQL/NoSQL databases.
-• Experience with containerized environments using Docker and Kubernetes.`,
-  },
-  {
-    id: "openai",
-    company: "OpenAI / Anthropic",
-    title: "AI Systems & Infrastructure Engineer",
-    badge: "Frontier AI",
-    content: `AI Infrastructure Engineer - Frontier Lab
-Responsibilities:
-• Build high-performance inference and training infrastructure for state-of-the-art foundation models.
-• Optimize latency and throughput for model serving using Python, PyTorch, CUDA, and distributed engines.
-• Architect low-latency REST and streaming APIs using FastAPI, Docker, and Kubernetes.
-• Design scalable vector search and retrieval-augmented generation (RAG) pipelines over millions of embeddings.
-• Integrate distributed caches (Redis) and relational metadata stores (PostgreSQL).
-
-Qualifications:
-• Strong experience with Python, PyTorch, Transformers, vLLM, and GPU hardware optimization.
-• Solid background in distributed systems, networking, and cloud platforms (AWS / GCP).`,
-  },
-  {
-    id: "startup",
-    company: "Fintech Unicorn",
-    title: "Lead Full-Stack Product Engineer",
-    badge: "High Growth",
-    content: `Lead Full Stack Engineer - High Concurrency Fintech
-Responsibilities:
-• Lead full-lifecycle delivery of mission-critical payments platform supporting 10,000+ TPS.
-• Build lightning-fast web applications with React, Next.js, TypeScript, and Tailwind CSS.
-• Develop secure RESTful and WebSocket microservices in Java / Spring Boot or Node.js.
-• Champion zero-downtime database migrations on PostgreSQL and Redis.
-• Deploy scalable services using Docker, Kubernetes, and automated GitHub Actions CI/CD.`,
-  },
-];
-
-// Weak bullet points samples for interactive AI rewriter
-const WEAK_BULLET_SAMPLES = [
-  {
-    label: "Backend API Bullet",
-    raw: "Helped with fixing backend bugs and writing APIs in Spring Boot.",
-    rewrites: [
-      {
-        tag: "High Impact & Metrics",
-        text: "Architected 14+ RESTful microservices using Java and Spring Boot, reducing p99 API response latency by 42% for 350,000+ daily active users.",
-      },
-      {
-        tag: "Scale & Reliability",
-        text: "Spearheaded migration of legacy endpoints to Spring Boot microservices with Redis caching, boosting transaction throughput by 3.5x and maintaining 99.99% uptime.",
-      },
-      {
-        tag: "Testing & Code Quality",
-        text: "Engineered robust API validation pipelines with Spring Security and JUnit, decreasing production regressions by 55% across 20+ microservice repositories.",
-      },
-    ],
-  },
-  {
-    label: "Frontend UI Bullet",
-    raw: "Responsible for creating UI components with React and CSS.",
-    rewrites: [
-      {
-        tag: "Speed & Performance",
-        text: "Engineered responsive web client in React and TypeScript, optimizing Largest Contentful Paint (LCP) from 2.8s to 0.9s and elevating Core Web Vitals to 98/100.",
-      },
-      {
-        tag: "Design System & Reusability",
-        text: "Architected reusable design system of 45+ accessible Tailwind CSS components, accelerating product delivery cycles by 30% across 4 cross-functional squads.",
-      },
-      {
-        tag: "State & Real-Time Sync",
-        text: "Implemented real-time WebSocket state synchronization in React with Redux Toolkit, handling 10,000 concurrent updates with zero UI lag.",
-      },
-    ],
-  },
-  {
-    label: "Database & DevOps Bullet",
-    raw: "Did database maintenance in MongoDB and helped with deployments.",
-    rewrites: [
-      {
-        tag: "Cloud & Automation",
-        text: "Automated end-to-end CI/CD release pipelines via Docker and GitHub Actions, cutting staging deployment duration from 45 minutes to 4.2 minutes.",
-      },
-      {
-        tag: "Query Optimization",
-        text: "Optimized PostgreSQL and Redis composite query indexing strategies, trimming database CPU utilization by 38% under peak traffic spikes.",
-      },
-      {
-        tag: "Security & Cost",
-        text: "Orchestrated Dockerized container deployment on AWS ECS with auto-scaling policies, shrinking monthly infrastructure expenses by 28%.",
-      },
-    ],
-  },
-];
+// Presets and sample JDs removed: evaluate live user resume and target JD inputs directly.
 
 export default function ResumeStrength() {
-  const { user, isAuthenticated } = useAuth();
-  const { isNight } = useTheme();
+  const { isAuthenticated } = useAuth();
 
-  // Selected Preset
-  const [selectedPresetId, setSelectedPresetId] = useState("fullstack");
-
-  // Core Inputs
+  // Selected Role / State
   const [file, setFile] = useState(null);
-  const [resumeText, setResumeText] = useState(RESUME_PRESETS[0].content);
-  const [jobDescription, setJobDescription] = useState(TARGET_JDS[0].content);
-  const [selectedJdId, setSelectedJdId] = useState("google");
+  const [resumeText, setResumeText] = useState("");
+  const [jobDescription, setJobDescription] = useState("");
   const [targetRoleId, setTargetRoleId] = useState("fullstack");
 
   // State & Results
   const [isAuditing, setIsAuditing] = useState(false);
   const [auditData, setAuditData] = useState(null);
-  const [auditError, setAuditError] = useState("");
+  const [, setAuditError] = useState("");
   const [copiedReport, setCopiedReport] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [downloadDropdownOpen, setDownloadDropdownOpen] = useState(false);
@@ -539,9 +236,8 @@ export default function ResumeStrength() {
   const [backendScore, setBackendScore] = useState(null);
 
   // Bullet Point Rewriter State
-  const [customBulletInput, setCustomBulletInput] = useState(WEAK_BULLET_SAMPLES[0].raw);
-  const [activeWeakSampleIdx, setActiveWeakSampleIdx] = useState(0);
-  const [generatedRewrites, setGeneratedRewrites] = useState(WEAK_BULLET_SAMPLES[0].rewrites);
+  const [customBulletInput, setCustomBulletInput] = useState("");
+  const [generatedRewrites, setGeneratedRewrites] = useState([]);
   const [copiedBulletIdx, setCopiedBulletIdx] = useState(null);
 
   const fileInputRef = useRef(null);
@@ -553,7 +249,7 @@ export default function ResumeStrength() {
   };
 
   // Pure heuristics engine with strict HR screening rules & role match
-  const calculateHeuristicScore = (text, fileName = "Resume.pdf", sizeKB = 95) => {
+  const calculateHeuristicScore = useCallback((text, fileName = "Resume.pdf", sizeKB = 95) => {
     const lower = text.toLowerCase();
     const words = text.trim().split(/\s+/).filter(Boolean);
     const wordCount = words.length;
@@ -817,7 +513,7 @@ export default function ResumeStrength() {
         "Maintain single-column hierarchy for maximum Workday, Taleo, and Greenhouse parsing compatibility.",
       ],
     };
-  };
+  }, [targetRoleId]);
 
   const runTextAudit = (text, fileName = "Resume.txt", sizeKB = 18) => {
     setIsAuditing(true);
@@ -825,16 +521,15 @@ export default function ResumeStrength() {
     try {
       const result = calculateHeuristicScore(text, fileName, sizeKB);
       setAuditData(result);
-    } catch (err) {
+    } catch {
       setAuditError("Failed to audit resume. Please verify text formatting.");
     } finally {
       setIsAuditing(false);
     }
   };
 
-  // Run initial client audit on mount with neutral profile, and sync from cloud if authenticated
+  // Sync backend resume score when authenticated
   useEffect(() => {
-    runTextAudit(RESUME_PRESETS[0].content, "Alex_Morgan_Systems_Engineer.pdf", 118);
     if (isAuthenticated) {
       resumeApi.getStrength()
         .then((serverData) => {
@@ -875,27 +570,12 @@ export default function ResumeStrength() {
       try {
         const res = calculateHeuristicScore(resumeText, fname, size);
         setAuditData(res);
-      } catch (err) {
+      } catch {
         // silent fail
       }
     }, 350);
     return () => clearTimeout(timer);
-  }, [resumeText, targetRoleId]);
-
-  // Preset switch handler
-  const handleSelectPreset = (preset) => {
-    setSelectedPresetId(preset.id);
-    setFile(null);
-    setResumeText(preset.content);
-    runTextAudit(preset.content, `${preset.title.replace(/\s+/g, "_")}.pdf`, 112);
-    triggerToast(`Loaded sample profile: ${preset.title}`);
-  };
-
-  // Target JD switch handler
-  const handleSelectJd = (jd) => {
-    setSelectedJdId(jd.id);
-    setJobDescription(jd.content);
-  };
+  }, [resumeText, targetRoleId, file, calculateHeuristicScore]);
 
   // 1-Click Interactive Upgrades for HR issues
   const handleUpgradeWeakVerb = (weakPhrase, replacement) => {
@@ -1064,7 +744,6 @@ Report generated by Knight ATS Diagnostic Engine (https://knightzone.dev/resume-
     if (!selectedFile) return;
 
     setFile(selectedFile);
-    setSelectedPresetId("custom");
 
     // Text files (.txt, .md, .rtf)
     if (selectedFile.type === "text/plain" || selectedFile.name.endsWith(".txt") || selectedFile.name.endsWith(".md")) {
@@ -1131,7 +810,7 @@ Report generated by Knight ATS Diagnostic Engine (https://knightzone.dev/resume-
               console.warn("Backend upload sync fallback to local audit:", err);
             });
         }
-      } catch (err) {
+      } catch {
         runTextAudit(resumeText, selectedFile.name, Math.round(selectedFile.size / 1024));
       }
     };
@@ -1183,21 +862,28 @@ Report generated by Knight ATS Diagnostic Engine (https://knightzone.dev/resume-
     return result;
   }, [resumeText]);
 
-  // Add missing keyword directly to resume text
-  const handleAddKeywordToResume = (kw) => {
-    const capitalized = kw
-      .split(" ")
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(" ");
+  // Add one or more missing keywords directly to resume text in a single state update
+  const injectKeywordsToResume = (keywords) => {
+    const list = (Array.isArray(keywords) ? keywords : [keywords])
+      .map((kw) => String(kw || "").trim())
+      .filter(Boolean)
+      .map((kw) =>
+        kw
+          .split(" ")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ")
+      );
+    if (list.length === 0) return;
 
+    const joined = list.join(", ");
     let updated = resumeText;
     if (updated.includes("TECHNICAL SKILLS")) {
       updated = updated.replace(
         "TECHNICAL SKILLS\n",
-        `TECHNICAL SKILLS\nKeywords: ${capitalized}\n`
+        `TECHNICAL SKILLS\nKeywords: ${joined}\n`
       );
     } else {
-      updated = updated + `\n\nADDITIONAL SKILLS: ${capitalized}`;
+      updated = updated + `\n\nADDITIONAL SKILLS: ${joined}`;
     }
     setResumeText(updated);
     runTextAudit(
@@ -1207,24 +893,46 @@ Report generated by Knight ATS Diagnostic Engine (https://knightzone.dev/resume-
     );
   };
 
-  // AI Bullet Rewriter Generator
+  // ATS Bullet Rewriter Generator (derives structured variants from user's real bullet)
   const handleOptimizeCustomBullet = () => {
-    const input = customBulletInput.trim();
-    if (!input) return;
+    const raw = customBulletInput.trim().replace(/[•\-\s]+$/, "");
+    if (!raw) return;
 
-    // Generate dynamic ATS rewrites tailored to input
+    const coreClause = raw
+      .replace(/^(i\s+)?(worked on|helped with|helped to|assisted in|responsible for|participated in|did|made)\s+/i, "")
+      .replace(/^[a-z]/, (c) => c.toLowerCase());
+    const hasNumbers = /\d+%|\d+x|\d+ms|\d+k|\d+/i.test(raw);
+    const detectedTech = [
+      "React",
+      "Spring Boot",
+      "Java",
+      "Python",
+      "TypeScript",
+      "Node.js",
+      "MySQL",
+      "PostgreSQL",
+      "Redis",
+      "Docker",
+      "Kubernetes",
+      "AWS",
+      "REST",
+      "GraphQL",
+      "CI/CD",
+    ].filter((t) => raw.toLowerCase().includes(t.toLowerCase()));
+    const stackSuffix = detectedTech.length > 0 ? ` using ${detectedTech.join(", ")}` : "";
+
     const rewrites = [
       {
-        tag: "High Impact & Metrics",
-        text: `Architected and optimized scalable microservices using modern engineering best practices, decreasing p99 latency by 38% and processing over 450,000+ daily transactions with 99.99% uptime.`,
+        tag: "Impact & Measurable Scope",
+        text: `Engineered ${coreClause}${hasNumbers ? "" : ", reducing latency by [X%] and supporting [N+] active users"}.`,
       },
       {
-        tag: "Scale & Reliability",
-        text: `Spearheaded infrastructure enhancement initiatives, refactoring legacy components into event-driven services to elevate concurrent throughput by 3.2x across distributed cloud environments.`,
+        tag: "Ownership & Architecture",
+        text: `Designed and delivered ${coreClause}${stackSuffix}, improving reliability through modular interfaces and automated validation.`,
       },
       {
-        tag: "Quality & Testing",
-        text: `Engineered automated CI/CD validation suites and integration testing frameworks, eliminating 60% of production regressions and accelerating release velocity by 35%.`,
+        tag: "Concise Action-Result",
+        text: `Spearheaded ${coreClause}, streamlining workflows and eliminating manual bottlenecks across the release lifecycle.`,
       },
     ];
 
@@ -1266,58 +974,54 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
   };
 
   return (
-    <div
-      className={`min-h-screen px-4 py-8 sm:px-6 lg:px-10 ${
-        isNight ? "bg-[#0c0f0a] text-white" : "bg-[#f8faf6] text-slate-900"
-      }`}
-    >
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0A0E1A] px-4 py-8 sm:px-6 lg:px-10">
       <div className="mx-auto max-w-7xl">
         {/* TOAST ALERT NOTIFICATION */}
         {toastMessage && (
-          <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#161a14] border border-[#c5ff55] text-white px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold animate-bounce shadow-[#c5ff55]/10">
-            <CheckCircle2 size={16} className="text-[#c5ff55]" />
+          <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#0A0E1A] border border-[#1F2A3F] text-white px-5 py-2.5 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold">
+            <CheckCircle2 size={16} className="text-[#00E5A0]" />
             <span>{toastMessage}</span>
           </div>
         )}
 
         {/* TOP HERO HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/10 pb-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-gray-200 pb-6">
           <div>
             <div className="flex flex-wrap items-center gap-2.5 mb-2.5">
-              <div className="inline-flex items-center gap-2 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/30 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-[#c5ff55]">
-                <ShieldCheck size={14} />
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#B91C1C]">
+                <ShieldCheck size={14} className="text-[#E5322D]" />
                 Applicant Tracking System (ATS) Diagnostic Lab
               </div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-xs font-bold text-emerald-400">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold text-[#065F46]">
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#059669] opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#059669]" />
                 </span>
                 LIVE ATS ENGINE ACTIVE
               </div>
             </div>
 
-            <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
-              Knight <span className="text-[#c5ff55]">ATS Resume Strength</span> Auditor
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight text-[#0A0E1A] sm:text-4xl">
+              Knight <span className="text-[#E5322D]">ATS Resume Strength</span> Auditor
             </h1>
-            <p className="mt-1.5 text-xs sm:text-sm text-[#8f9d8a] max-w-3xl">
-              Strict HR & recruiter screening engine analyzing technical keyword density, quantified
+            <p className="mt-1.5 text-xs sm:text-sm text-[#5A6478] max-w-3xl">
+              Strict HR &amp; recruiter screening engine analyzing technical keyword density, quantified
               business ROI metrics, active leadership voice, and Workday / Greenhouse parsing safety.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Target Role Selector */}
-            <div className="flex items-center gap-2 rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs">
-              <Briefcase size={14} className="text-[#c5ff55]" />
-              <span className="text-[11px] font-bold text-[#8f9d8a] hidden sm:inline">Target:</span>
+            <div className="flex items-center gap-2 rounded-xl bg-white border border-gray-200 px-3 py-2 text-xs shadow-2xs">
+              <Briefcase size={14} className="text-[#E5322D]" />
+              <span className="text-[11px] font-bold text-[#5A6478] hidden sm:inline">Target:</span>
               <select
                 value={targetRoleId}
                 onChange={(e) => setTargetRoleId(e.target.value)}
-                className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer"
+                className="bg-transparent text-[#0A0E1A] font-bold text-xs focus:outline-none cursor-pointer"
               >
                 {TARGET_ROLES.map((role) => (
-                  <option key={role.id} value={role.id} className="bg-[#161a14] text-white">
+                  <option key={role.id} value={role.id}>
                     {role.title}
                   </option>
                 ))}
@@ -1328,25 +1032,25 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
             <button
               onClick={runDeepAiAudit}
               disabled={deepAuditing}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition shadow-sm ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition shadow-2xs ${
                 backendScore
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-[#c5ff55]/30 bg-[#c5ff55]/10 text-[#c5ff55] hover:bg-[#c5ff55]/20"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]"
               }`}
             >
               <Sparkles size={14} className={deepAuditing ? "animate-spin" : ""} />
               {deepAuditing
-                ? "AST Auditing..."
+                ? "Auditing..."
                 : backendScore
                 ? `Cloud Verified: ${backendScore}/100`
-                : "⚡ Deep AST Audit"}
+                : "Deep ATS Audit"}
             </button>
 
             {/* DOWNLOAD SUITE DROPDOWN */}
             <div className="relative">
               <button
                 onClick={() => setDownloadDropdownOpen(!downloadDropdownOpen)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#c5ff55] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] shadow-md shadow-[#c5ff55]/20 hover:bg-[#d5ff83] transition"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#E5322D] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#D32F2F] transition"
               >
                 <Download size={15} />
                 Download Suite
@@ -1354,49 +1058,49 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
               </button>
 
               {downloadDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-white/10 bg-[#161a14] p-2 shadow-2xl z-40 space-y-1">
+                <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-gray-200 bg-white p-2 shadow-xl z-40 space-y-1">
                   <button
                     onClick={downloadReportAsTxt}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-bold text-white hover:bg-[#c5ff55]/10 hover:text-[#c5ff55] rounded-xl transition"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-[#0A0E1A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] rounded-xl transition"
                   >
-                    <FileText size={15} className="text-[#c5ff55]" />
+                    <FileText size={15} className="text-[#E5322D]" />
                     <div>
-                      <span className="block">ATS Audit Report (.txt)</span>
-                      <span className="text-[10px] text-[#788874] font-normal">Full diagnostic breakdown & scores</span>
+                      <span className="block font-bold">ATS Audit Report (.txt)</span>
+                      <span className="text-[10px] text-[#5A6478] font-normal">Full diagnostic breakdown &amp; scores</span>
                     </div>
                   </button>
 
                   <button
                     onClick={downloadResumeAsTxt}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-bold text-white hover:bg-[#c5ff55]/10 hover:text-[#c5ff55] rounded-xl transition"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-[#0A0E1A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] rounded-xl transition"
                   >
-                    <Download size={15} className="text-[#c5ff55]" />
+                    <Download size={15} className="text-[#E5322D]" />
                     <div>
-                      <span className="block">Clean ATS Resume (.txt)</span>
-                      <span className="text-[10px] text-[#788874] font-normal">Single-column parser-optimized</span>
+                      <span className="block font-bold">Clean ATS Resume (.txt)</span>
+                      <span className="text-[10px] text-[#5A6478] font-normal">Single-column parser-optimized</span>
                     </div>
                   </button>
 
                   <button
                     onClick={downloadJsonAudit}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-bold text-white hover:bg-[#c5ff55]/10 hover:text-[#c5ff55] rounded-xl transition"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-[#0A0E1A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] rounded-xl transition"
                   >
-                    <FileCode size={15} className="text-[#c5ff55]" />
+                    <FileCode size={15} className="text-[#E5322D]" />
                     <div>
-                      <span className="block">Audit Payload (.json)</span>
-                      <span className="text-[10px] text-[#788874] font-normal">Structured machine-readable data</span>
+                      <span className="block font-bold">Audit Payload (.json)</span>
+                      <span className="text-[10px] text-[#5A6478] font-normal">Structured machine-readable data</span>
                     </div>
                   </button>
 
-                  <div className="border-t border-white/10 pt-1">
+                  <div className="border-t border-gray-100 pt-1">
                     <button
                       onClick={() => {
                         setDownloadDropdownOpen(false);
                         window.print();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-bold text-white hover:bg-white/10 rounded-xl transition"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 rounded-xl transition"
                     >
-                      <Printer size={15} className="text-[#8f9d8a]" />
+                      <Printer size={15} className="text-[#5A6478]" />
                       <span>Print / Save as PDF</span>
                     </button>
                   </div>
@@ -1406,72 +1110,20 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
             <button
               onClick={handleCopyReport}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition shadow-sm"
+              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition shadow-2xs"
               title="Copy Audit Summary"
             >
-              {copiedReport ? <Check size={14} className="text-[#c5ff55]" /> : <Copy size={14} />}
+              {copiedReport ? <Check size={14} className="text-[#059669]" /> : <Copy size={14} />}
               <span className="hidden sm:inline">{copiedReport ? "Copied!" : "Copy Report"}</span>
             </button>
 
             <Link
               to="/resume-builder"
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition shadow-sm"
+              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition shadow-2xs"
             >
-              <Wand2 size={14} className="text-[#c5ff55]" />
+              <Wand2 size={14} className="text-[#E5322D]" />
               <span className="hidden sm:inline">Resume Builder</span>
             </Link>
-          </div>
-        </div>
-
-        {/* PRESET RESUME SELECTOR BAR */}
-        <div className="mt-6 rounded-2xl border border-white/10 bg-[#161a14] p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-            <div className="flex items-center gap-2">
-              <Zap size={15} className="text-[#c5ff55]" />
-              <span className="text-xs font-black uppercase tracking-wider text-white">
-                1-Click Load Sample Profiles:
-              </span>
-            </div>
-            <span className="text-[11px] text-[#788874]">
-              Switch profiles to see how ATS scoring dynamically adapts
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {RESUME_PRESETS.map((preset) => {
-              const isSelected = selectedPresetId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`flex flex-col text-left p-3 rounded-xl border transition ${
-                    isSelected
-                      ? "border-[#c5ff55] bg-[#c5ff55]/10 shadow-sm"
-                      : "border-white/10 bg-black/30 hover:border-white/20 hover:bg-black/50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white truncate">
-                      {preset.title}
-                    </span>
-                    <span
-                      className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
-                        preset.expectedScore >= 90
-                          ? "bg-[#c5ff55]/20 text-[#c5ff55]"
-                          : preset.expectedScore >= 80
-                          ? "bg-blue-400/20 text-blue-300"
-                          : "bg-amber-400/20 text-amber-300"
-                      }`}
-                    >
-                      {preset.grade} ({preset.expectedScore})
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-[#788874] mt-1 truncate">
-                    {preset.role}
-                  </span>
-                </button>
-              );
-            })}
           </div>
         </div>
 
@@ -1482,34 +1134,33 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
           {/* ========================================================= */}
           <div className="lg:col-span-5 space-y-6">
             {/* Upload Box */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
-                  <UploadCloud size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                  <UploadCloud size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                     Upload Resume File
                   </h3>
                 </div>
-                <span className="text-[10px] text-[#788874] uppercase font-mono">
+                <span className="text-[10px] text-[#5A6478] uppercase font-mono">
                   PDF / DOCX / TXT
                 </span>
               </div>
-              <p className="text-xs text-[#8f9d8a] mb-4">
-                Upload your resume to perform instant deep-learning ATS parsing and section
-                diagnosis.
+              <p className="text-xs text-[#5A6478] mb-4">
+                Upload your resume to perform instant ATS parsing and section diagnosis.
               </p>
 
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer rounded-2xl border-2 border-dashed border-white/20 bg-black/40 p-7 text-center transition hover:border-[#c5ff55] hover:bg-black/60 group"
+                className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-7 text-center transition hover:border-[#E5322D] hover:bg-[#FEF2F2]/40 group"
               >
                 <UploadCloud
-                  size={38}
-                  className="mx-auto text-[#c5ff55] mb-2.5 group-hover:scale-110 transition transform"
+                  size={36}
+                  className="mx-auto text-[#E5322D] mb-2.5 group-hover:scale-110 transition transform"
                 />
-                <p className="text-xs font-bold text-white">Click to upload or drag & drop</p>
-                <p className="text-[10px] text-[#788874] mt-1">
-                  Text extracted & checked against 50+ enterprise ATS schemas
+                <p className="text-xs font-bold text-[#0A0E1A]">Click to upload or drag &amp; drop</p>
+                <p className="text-[10px] text-[#5A6478] mt-1">
+                  Text extracted &amp; checked against 50+ enterprise ATS schemas
                 </p>
 
                 <input
@@ -1522,22 +1173,21 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
               </div>
 
               {file && (
-                <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-3 text-xs">
+                <div className="mt-3 flex items-center justify-between rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs">
                   <div className="flex items-center gap-2 truncate">
-                    <FileText size={16} className="text-[#c5ff55] shrink-0" />
-                    <span className="font-bold text-white truncate">{file.name}</span>
+                    <FileText size={16} className="text-[#E5322D] shrink-0" />
+                    <span className="font-bold text-[#0A0E1A] truncate">{file.name}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#788874] font-mono shrink-0">
+                    <span className="text-[10px] text-[#5A6478] font-mono shrink-0">
                       {Math.round(file.size / 1024)} KB
                     </span>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         setFile(null);
-                        handleSelectPreset(RESUME_PRESETS[0]);
                       }}
-                      className="text-rose-400 hover:text-rose-300 transition"
+                      className="text-[#5A6478] hover:text-[#E5322D] transition"
                       title="Remove file"
                     >
                       <Trash2 size={13} />
@@ -1548,15 +1198,15 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
             </div>
 
             {/* Resume Content Editor / Viewer */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl space-y-3">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <FileCode size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                  <FileCode size={16} className="text-[#E5322D]" />
+                  <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                     Resume Text Stream
                   </h3>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-[#788874] font-mono">
+                <div className="flex items-center gap-2 text-[10px] text-[#5A6478] font-mono">
                   <span>{auditData?.wordCount || 0} words</span>
                   <span>•</span>
                   <span>{auditData?.metricCount || 0} metrics</span>
@@ -1568,10 +1218,9 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                 value={resumeText}
                 onChange={(e) => {
                   setResumeText(e.target.value);
-                  setSelectedPresetId("custom");
                 }}
                 placeholder="Paste experience bullets, summary, and skills list here..."
-                className="w-full rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-xs text-white placeholder-[#5d6859] focus:border-[#c5ff55] focus:outline-none transition leading-relaxed"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 font-mono text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition leading-relaxed"
               />
 
               <div className="flex gap-2">
@@ -1584,7 +1233,7 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                     )
                   }
                   disabled={isAuditing || !resumeText.trim()}
-                  className="flex-1 rounded-xl bg-[#c5ff55] py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] hover:bg-[#d5ff83] disabled:opacity-50 transition shadow-sm flex items-center justify-center gap-1.5"
+                  className="flex-1 rounded-xl bg-[#E5322D] py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] disabled:opacity-50 transition shadow-xs flex items-center justify-center gap-1.5"
                 >
                   {isAuditing ? (
                     <>
@@ -1601,9 +1250,9 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                   <button
                     onClick={() => {
                       setResumeText("");
-                      setSelectedPresetId("custom");
+                      setAuditData(null);
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs text-[#788874] hover:text-white transition"
+                    className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs font-semibold text-[#5A6478] hover:text-[#0A0E1A] transition"
                   >
                     Clear
                   </button>
@@ -1612,36 +1261,16 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
             </div>
 
             {/* Target Job Description Matcher Input */}
-            <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 shadow-xl space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Target size={16} className="text-[#c5ff55]" />
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white">
-                    Target Job Description Matcher
-                  </h3>
-                </div>
-
-                {/* Preset JD buttons */}
-                <div className="flex flex-wrap gap-1">
-                  {TARGET_JDS.map((jd) => (
-                    <button
-                      key={jd.id}
-                      onClick={() => handleSelectJd(jd)}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition border ${
-                        selectedJdId === jd.id
-                          ? "bg-[#c5ff55]/20 text-[#c5ff55] border-[#c5ff55]/40"
-                          : "bg-white/5 text-[#8f9d8a] border-white/10 hover:bg-white/10"
-                      }`}
-                    >
-                      {jd.company}
-                    </button>
-                  ))}
-                </div>
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs space-y-3">
+              <div className="flex items-center gap-2">
+                <Target size={16} className="text-[#E5322D]" />
+                <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
+                  Target Job Description Matcher
+                </h3>
               </div>
 
-              <p className="text-xs text-[#8f9d8a]">
-                Match your resume against requirements from top tech employers to discover missing
-                keywords and alignment percentage.
+              <p className="text-xs text-[#5A6478]">
+                Paste a target job description to discover missing keywords and role alignment percentage.
               </p>
 
               <textarea
@@ -1649,10 +1278,9 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                 value={jobDescription}
                 onChange={(e) => {
                   setJobDescription(e.target.value);
-                  setSelectedJdId("custom");
                 }}
                 placeholder="Paste target job requirements and qualifications..."
-                className="w-full rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-white placeholder-[#5d6859] focus:border-[#c5ff55] focus:outline-none transition leading-relaxed font-mono"
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition leading-relaxed font-mono"
               />
             </div>
           </div>
@@ -1664,43 +1292,46 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
             {auditData && (
               <>
                 {/* MASTER SCORE HERO CARD */}
-                <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-                  {/* Subtle decorative glow */}
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-[#c5ff55]/5 rounded-full blur-3xl pointer-events-none" />
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-white/10 pb-6 relative z-10">
+                <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-sm relative overflow-hidden">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-gray-200 pb-6">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-3 py-1 text-xs font-bold text-[#c5ff55] mb-2">
-                        <Award size={13} />
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 text-xs font-bold text-[#065F46] mb-2">
+                        <Award size={13} className="text-[#059669]" />
                         Automated ATS Scoring Result
                       </span>
-                      <h2 className="text-2xl font-black text-white">Overall ATS Score</h2>
-                      <p className="text-xs text-[#8f9d8a] mt-1 max-w-md">{auditData.benchmark}</p>
+                      <h2 className="font-heading text-2xl font-extrabold text-[#0A0E1A]">Overall ATS Score</h2>
+                      <p className="text-xs text-[#5A6478] mt-1 max-w-md">{auditData.benchmark}</p>
                     </div>
 
                     {/* Circular Score Visualizer */}
-                    <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/50 px-6 py-4 shadow-inner shrink-0">
+                    <div
+                      className={`flex items-center gap-4 rounded-2xl border px-6 py-4 shrink-0 ${
+                        auditData.score >= 80
+                          ? "border-[#A7F3D0] bg-[#ECFDF5]"
+                          : auditData.score >= 70
+                          ? "border-amber-200 bg-amber-50"
+                          : "border-[#FECACA] bg-[#FEF2F2]"
+                      }`}
+                    >
                       <div className="text-center sm:text-right">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#788874] block">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6478] block">
                           Compatibility
                         </span>
                         <div className="flex items-baseline justify-center sm:justify-end gap-1">
                           <span
-                            className={`text-5xl font-black tracking-tight ${
-                              auditData.score >= 90
-                                ? "text-[#c5ff55]"
-                                : auditData.score >= 80
-                                ? "text-emerald-400"
+                            className={`text-5xl font-extrabold font-mono tracking-tight ${
+                              auditData.score >= 80
+                                ? "text-[#059669]"
                                 : auditData.score >= 70
-                                ? "text-amber-400"
-                                : "text-rose-400"
+                                ? "text-[#D97706]"
+                                : "text-[#E5322D]"
                             }`}
                           >
                             {auditData.score}
                           </span>
-                          <span className="text-xs font-normal text-[#8f9d8a]">/ 100</span>
+                          <span className="text-xs font-normal text-[#5A6478]">/ 100</span>
                         </div>
-                        <span className="inline-block mt-1 text-[11px] font-black uppercase tracking-wider text-white bg-white/10 px-2 py-0.5 rounded">
+                        <span className="inline-block mt-1 text-[11px] font-bold uppercase tracking-wider text-[#0A0E1A] bg-white border border-gray-200 px-2 py-0.5 rounded">
                           Grade {auditData.grade} • {auditData.verdict}
                         </span>
                       </div>
@@ -1709,35 +1340,35 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                   {/* Quick KPI stats strip */}
                   <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="rounded-xl border border-white/5 bg-black/30 p-3 text-center">
-                      <span className="text-[10px] uppercase font-bold text-[#788874] block">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-center">
+                      <span className="text-[10px] uppercase font-bold text-[#5A6478] block">
                         Tech Keywords
                       </span>
-                      <span className="text-lg font-black text-white">
+                      <span className="text-lg font-extrabold font-mono text-[#0A0E1A]">
                         {auditData.matchedKeywords.length}
                       </span>
                     </div>
-                    <div className="rounded-xl border border-white/5 bg-black/30 p-3 text-center">
-                      <span className="text-[10px] uppercase font-bold text-[#788874] block">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-center">
+                      <span className="text-[10px] uppercase font-bold text-[#5A6478] block">
                         Impact Metrics
                       </span>
-                      <span className="text-lg font-black text-[#c5ff55]">
+                      <span className="text-lg font-extrabold font-mono text-[#E5322D]">
                         {auditData.metricCount}
                       </span>
                     </div>
-                    <div className="rounded-xl border border-white/5 bg-black/30 p-3 text-center">
-                      <span className="text-[10px] uppercase font-bold text-[#788874] block">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-center">
+                      <span className="text-[10px] uppercase font-bold text-[#5A6478] block">
                         Action Verbs
                       </span>
-                      <span className="text-lg font-black text-white">
+                      <span className="text-lg font-extrabold font-mono text-[#0A0E1A]">
                         {auditData.verbCount}
                       </span>
                     </div>
-                    <div className="rounded-xl border border-white/5 bg-black/30 p-3 text-center">
-                      <span className="text-[10px] uppercase font-bold text-[#788874] block">
+                    <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-center">
+                      <span className="text-[10px] uppercase font-bold text-[#065F46] block">
                         Recruiter Callback
                       </span>
-                      <span className="text-lg font-black text-emerald-400">
+                      <span className="text-lg font-extrabold font-mono text-[#059669]">
                         {auditData.callbackProbability}%
                       </span>
                     </div>
@@ -1745,7 +1376,7 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                 </div>
 
                 {/* TAB NAVIGATION FOR DETAILED VIEWS */}
-                <div className="flex border-b border-white/10 gap-1 overflow-x-auto pb-1 text-xs font-bold">
+                <div className="flex border-b border-gray-200 gap-1.5 overflow-x-auto pb-2 text-xs font-bold">
                   {[
                     { id: "overview", label: "Pillar Breakdown", icon: BarChart3 },
                     { id: "hr_audit", label: "Strict HR Gatekeeper", icon: UserCheck },
@@ -1760,10 +1391,10 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                       <button
                         key={tab.id}
                         onClick={() => setActiveTab(tab.id)}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl transition whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl transition whitespace-nowrap border ${
                           isActive
-                            ? "bg-[#c5ff55] text-[#14170f] font-black shadow-sm"
-                            : "text-[#8f9d8a] hover:text-white hover:bg-white/5"
+                            ? "bg-[#E5322D] border-[#E5322D] text-white shadow-2xs"
+                            : "bg-white border-gray-200 text-[#5A6478] hover:text-[#0A0E1A]"
                         }`}
                       >
                         <Icon size={14} />
@@ -1775,12 +1406,12 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB 1: PILLARS BREAKDOWN */}
                 {activeTab === "overview" && (
-                  <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-4">
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#788874]">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#5A6478]">
                         Five-Pillar ATS Diagnostic Breakdown
                       </h3>
-                      <span className="text-[11px] text-[#8f9d8a]">Weighted Scoring Standard</span>
+                      <span className="text-[11px] text-[#5A6478]">Weighted Scoring Standard</span>
                     </div>
 
                     <div className="space-y-3">
@@ -1789,43 +1420,43 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                         return (
                           <div
                             key={idx}
-                            className="rounded-2xl border border-white/10 bg-black/30 p-4 transition hover:border-white/20"
+                            className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 transition hover:border-gray-300"
                           >
                             <div className="flex items-center justify-between text-xs font-bold mb-1.5">
                               <div className="flex items-center gap-2">
-                                <Icon size={14} className="text-[#c5ff55]" />
-                                <span className="text-white">{item.category}</span>
-                                <span className="text-[10px] text-[#788874] font-mono">
+                                <Icon size={14} className="text-[#E5322D]" />
+                                <span className="text-[#0A0E1A]">{item.category}</span>
+                                <span className="text-[10px] text-[#5A6478] font-mono">
                                   ({item.weight})
                                 </span>
                               </div>
                               <span
                                 className={`font-mono ${
                                   item.score >= 85
-                                    ? "text-[#c5ff55]"
+                                    ? "text-[#059669]"
                                     : item.score >= 70
-                                    ? "text-amber-400"
-                                    : "text-rose-400"
+                                    ? "text-[#D97706]"
+                                    : "text-[#E5322D]"
                                 }`}
                               >
                                 {item.score}%
                               </span>
                             </div>
 
-                            <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden mb-2">
+                            <div className="h-2 w-full rounded-full bg-gray-200 overflow-hidden mb-2">
                               <div
                                 className={`h-full rounded-full transition-all duration-500 ${
                                   item.score >= 85
-                                    ? "bg-[#c5ff55]"
+                                    ? "bg-[#059669]"
                                     : item.score >= 70
-                                    ? "bg-amber-400"
-                                    : "bg-rose-400"
+                                    ? "bg-[#D97706]"
+                                    : "bg-[#E5322D]"
                                 }`}
                                 style={{ width: `${item.score}%` }}
                               />
                             </div>
 
-                            <p className="text-[11px] text-[#aab1a1] leading-relaxed">
+                            <p className="text-[11px] text-[#5A6478] leading-relaxed">
                               {item.feedback}
                             </p>
                           </div>
@@ -1837,61 +1468,61 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB: STRICT HR GATEKEEPER SCREENING */}
                 {activeTab === "hr_audit" && (
-                  <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-6">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-5">
                       <div>
-                        <div className="inline-flex items-center gap-2 rounded-md bg-[#c5ff55]/10 border border-[#c5ff55]/20 px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#c5ff55] mb-1.5">
-                          <UserCheck size={13} /> Strict Recruiter Screening Radar
+                        <div className="inline-flex items-center gap-2 rounded-md bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#B91C1C] mb-1.5">
+                          <UserCheck size={13} className="text-[#E5322D]" /> Strict Recruiter Screening Radar
                         </div>
-                        <h3 className="text-lg font-black text-white">HR Screening & ATS Gatekeeper</h3>
-                        <p className="text-xs text-[#8f9d8a] mt-0.5">
+                        <h3 className="font-heading text-lg font-extrabold text-[#0A0E1A]">HR Screening &amp; ATS Gatekeeper</h3>
+                        <p className="text-xs text-[#5A6478] mt-0.5">
                           How enterprise corporate HR recruiters evaluate your resume in the first 6-second scan.
                         </p>
                       </div>
 
-                      <div className="rounded-2xl border border-white/10 bg-black/40 px-5 py-3 text-right shrink-0">
-                        <span className="text-[10px] font-bold text-[#788874] uppercase block">Recruiter Phone Screen Chance</span>
-                        <span className="text-3xl font-black text-emerald-400">{auditData.callbackProbability}%</span>
+                      <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-3 text-right shrink-0">
+                        <span className="text-[10px] font-bold text-[#065F46] uppercase block">Phone Screen Chance</span>
+                        <span className="text-3xl font-extrabold font-mono text-[#059669]">{auditData.callbackProbability}%</span>
                       </div>
                     </div>
 
                     {/* TARGET ROLE FIT STRIP */}
-                    <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
-                          <Briefcase size={15} className="text-[#c5ff55]" />
-                          <span className="text-xs font-black uppercase tracking-wider text-white">
+                          <Briefcase size={15} className="text-[#E5322D]" />
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                             Target Role Alignment: {auditData.targetRoleObj?.title}
                           </span>
                         </div>
-                        <span className="text-xs font-mono font-bold text-[#c5ff55] bg-[#c5ff55]/10 px-2 py-0.5 rounded">
+                        <span className="text-xs font-mono font-bold text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 rounded">
                           {auditData.roleMatchPct}% Match
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#8f9d8a] leading-relaxed">
+                      <p className="text-[11px] text-[#5A6478] leading-relaxed">
                         {auditData.targetRoleObj?.description}
                       </p>
 
                       <div className="pt-2 grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 space-y-2">
-                          <span className="text-[10px] font-bold uppercase text-emerald-400 block">
+                        <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 space-y-2">
+                          <span className="text-[10px] font-bold uppercase text-[#065F46] block">
                             Matched Core Skills ({auditData.roleMatchedSkills.length})
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {auditData.roleMatchedSkills.length > 0 ? (
                               auditData.roleMatchedSkills.map((sk) => (
-                                <span key={sk} className="rounded-md bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">
+                                <span key={sk} className="rounded-md bg-white border border-[#A7F3D0] text-[#065F46] px-2 py-0.5 text-[10px] font-bold">
                                   ✓ {sk}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-[10px] text-[#788874]">No core skills matched yet</span>
+                              <span className="text-[10px] text-[#5A6478]">No core skills matched yet</span>
                             )}
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 space-y-2">
-                          <span className="text-[10px] font-bold uppercase text-amber-400 block">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+                          <span className="text-[10px] font-bold uppercase text-amber-800 block">
                             Missing High-Priority Skills ({auditData.roleMissingSkills.length})
                           </span>
                           <div className="flex flex-wrap gap-1.5">
@@ -1900,7 +1531,7 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                                 <button
                                   key={sk}
                                   onClick={() => handleAddRoleSkill(sk)}
-                                  className="group inline-flex items-center gap-1 rounded-md bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 px-2 py-0.5 text-[10px] font-bold transition"
+                                  className="group inline-flex items-center gap-1 rounded-md bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-bold transition"
                                   title="Click to add to your resume"
                                 >
                                   <span>+ {sk}</span>
@@ -1908,7 +1539,7 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                                 </button>
                               ))
                             ) : (
-                              <span className="text-[10px] text-emerald-400">All high-priority role skills present!</span>
+                              <span className="text-[10px] text-[#059669]">All high-priority role skills present!</span>
                             )}
                           </div>
                         </div>
@@ -1916,36 +1547,40 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                     </div>
 
                     {/* WEAK VERBS DETECTOR WITH 1-CLICK UPGRADE */}
-                    <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
-                          <Zap size={15} className="text-amber-400" />
-                          <span className="text-xs font-black uppercase tracking-wider text-white">
+                          <Zap size={15} className="text-amber-600" />
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                             Weak / Passive Verbs Found ({auditData.weakVerbsFound.length})
                           </span>
                         </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          auditData.weakVerbsFound.length === 0 ? "bg-[#c5ff55]/10 text-[#c5ff55]" : "bg-amber-400/10 text-amber-300"
-                        }`}>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            auditData.weakVerbsFound.length === 0
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
                           {auditData.weakVerbsFound.length === 0 ? "PASSED (Active Voice)" : "PENALTY APPLIED"}
                         </span>
                       </div>
 
                       {auditData.weakVerbsFound.length > 0 ? (
                         <div className="space-y-2 pt-1">
-                          <p className="text-[11px] text-[#8f9d8a]">
+                          <p className="text-[11px] text-[#5A6478]">
                             HR recruiters discard passive phrasing. Click below to automatically upgrade weak verbs to executive power verbs in your live resume:
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {auditData.weakVerbsFound.map((item, idx) => (
-                              <div key={idx} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-white/10 bg-white/5 text-xs">
+                              <div key={idx} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-200 bg-white text-xs">
                                 <div>
-                                  <span className="text-rose-400 line-through text-[11px] block font-mono">"{item.weak}"</span>
-                                  <span className="text-[#c5ff55] font-bold text-[11px]">→ {item.suggestion}</span>
+                                  <span className="text-[#E5322D] line-through text-[11px] block font-mono">&quot;{item.weak}&quot;</span>
+                                  <span className="text-[#059669] font-bold text-[11px]">&rarr; {item.suggestion}</span>
                                 </div>
                                 <button
                                   onClick={() => handleUpgradeWeakVerb(item.weak, item.suggestion)}
-                                  className="px-2.5 py-1 rounded-lg bg-[#c5ff55] text-[#14170f] font-black text-[10px] uppercase hover:bg-[#d5ff83] transition shadow-sm shrink-0"
+                                  className="px-2.5 py-1 rounded-lg bg-[#E5322D] text-white font-bold text-[10px] uppercase hover:bg-[#D32F2F] transition shrink-0"
                                 >
                                   Upgrade
                                 </button>
@@ -1954,31 +1589,35 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-emerald-400 flex items-center gap-1.5 pt-1">
+                        <p className="text-xs text-[#059669] font-semibold flex items-center gap-1.5 pt-1">
                           <CheckCircle2 size={14} /> Outstanding! No weak or passive verbs found. All bullet points lead with strong action verbs.
                         </p>
                       )}
                     </div>
 
                     {/* CLICHE & FLUFF WORDS FILTER */}
-                    <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
-                          <AlertTriangle size={15} className="text-rose-400" />
-                          <span className="text-xs font-black uppercase tracking-wider text-white">
-                            Cliché & Buzzwords Scanner ({auditData.fluffWordsFound.length})
+                          <AlertTriangle size={15} className="text-[#E5322D]" />
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0E1A]">
+                            Cliché &amp; Buzzwords Scanner ({auditData.fluffWordsFound.length})
                           </span>
                         </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          auditData.fluffWordsFound.length === 0 ? "bg-[#c5ff55]/10 text-[#c5ff55]" : "bg-rose-400/10 text-rose-300"
-                        }`}>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            auditData.fluffWordsFound.length === 0
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                              : "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                          }`}
+                        >
                           {auditData.fluffWordsFound.length === 0 ? "ZERO FLUFF" : "FLUFF DETECTED"}
                         </span>
                       </div>
 
                       {auditData.fluffWordsFound.length > 0 ? (
                         <div className="space-y-2 pt-1">
-                          <p className="text-[11px] text-[#8f9d8a]">
+                          <p className="text-[11px] text-[#5A6478]">
                             Enterprise ATS screening filters penalize generic subjective adjectives. Replace subjective claims with objective numbers:
                           </p>
                           <div className="flex flex-wrap gap-2">
@@ -1986,47 +1625,47 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                               <button
                                 key={idx}
                                 onClick={() => handleRemoveFluff(fw)}
-                                className="group inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1 text-xs text-rose-300 transition"
+                                className="group inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] px-3 py-1 text-xs text-[#B91C1C] transition"
                                 title="Click to remove from resume"
                               >
-                                <span>"{fw}"</span>
-                                <span className="text-[10px] text-rose-400 font-bold group-hover:underline">✕ Remove</span>
+                                <span>&quot;{fw}&quot;</span>
+                                <span className="text-[10px] font-bold group-hover:underline">✕ Remove</span>
                               </button>
                             ))}
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-emerald-400 flex items-center gap-1.5 pt-1">
+                        <p className="text-xs text-[#059669] font-semibold flex items-center gap-1.5 pt-1">
                           <CheckCircle2 size={14} /> Zero buzzwords detected. Resume relies entirely on concrete engineering deliverables.
                         </p>
                       )}
                     </div>
 
                     {/* QUANTIFIED METRICS RADAR */}
-                    <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
-                          <TrendingUp size={15} className="text-[#c5ff55]" />
-                          <span className="text-xs font-black uppercase tracking-wider text-white">
+                          <TrendingUp size={15} className="text-[#E5322D]" />
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                             Measurable ROI Metrics ({auditData.metricCount} Found)
                           </span>
                         </div>
-                        <span className="text-[10px] font-black text-[#c5ff55] bg-[#c5ff55]/10 px-2 py-0.5 rounded">
+                        <span className="text-[10px] font-bold text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 rounded">
                           {auditData.metricEvaluation}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#8f9d8a]">
+                      <p className="text-[11px] text-[#5A6478]">
                         Recruiters spend 6 seconds per resume and look directly for numbers, %, and scale. Detected metric figures:
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {auditData.metricMatchesList.length > 0 ? (
                           auditData.metricMatchesList.map((m, idx) => (
-                            <span key={idx} className="rounded-md border border-white/10 bg-white/5 font-mono text-[11px] text-white px-2 py-0.5">
+                            <span key={idx} className="rounded-md border border-gray-200 bg-white font-mono text-[11px] font-bold text-[#0A0E1A] px-2 py-0.5">
                               {m}
                             </span>
                           ))
                         ) : (
-                          <span className="text-xs text-rose-400 font-bold">No numerical metrics detected in experience bullets!</span>
+                          <span className="text-xs text-[#E5322D] font-bold">No numerical metrics detected in experience bullets!</span>
                         )}
                       </div>
                     </div>
@@ -2035,20 +1674,20 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB 3: DETECTED SKILLS TAXONOMY */}
                 {activeTab === "keywords" && (
-                  <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-5">
-                    <div className="flex items-center justify-between">
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
-                        <Cpu size={16} className="text-[#c5ff55]" />
-                        <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                        <Cpu size={16} className="text-[#E5322D]" />
+                        <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                           Extracted Technical Taxonomy ({auditData.matchedKeywords.length})
                         </h3>
                       </div>
-                      <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                      <span className="text-[10px] text-[#065F46] font-mono font-bold bg-[#ECFDF5] px-2 py-0.5 rounded border border-[#A7F3D0]">
                         100% Parsable Keywords
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#8f9d8a]">
+                    <p className="text-xs text-[#5A6478]">
                       These skills were identified by the semantic tokenizer and matched against
                       standard enterprise role taxonomies:
                     </p>
@@ -2056,14 +1695,14 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                     <div className="space-y-4">
                       {Object.entries(detectedCategorizedKeywords).map(([cat, kws]) => (
                         <div key={cat} className="space-y-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#788874]">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#5A6478]">
                             {cat} ({kws.length})
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {kws.map((kw) => (
                               <span
                                 key={kw}
-                                className="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1 text-xs font-mono font-bold text-[#c5ff55]"
+                                className="rounded-lg bg-[#F8FAFC] border border-gray-200 px-2.5 py-1 text-xs font-mono font-bold text-[#0A0E1A]"
                               >
                                 {kw}
                               </span>
@@ -2077,19 +1716,19 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB 3: TARGET JD ALIGNMENT */}
                 {activeTab === "jd" && (
-                  <div className="rounded-3xl border border-purple-500/30 bg-purple-500/[0.04] p-6 sm:p-8 shadow-xl space-y-6">
+                  <div className="rounded-2xl border border-purple-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
                     {jdMatchAnalysis ? (
                       <>
-                        <div className="flex items-center justify-between border-b border-purple-500/20 pb-4">
+                        <div className="flex items-center justify-between border-b border-gray-200 pb-4">
                           <div>
-                            <span className="text-xs font-bold uppercase text-purple-400 tracking-wider">
+                            <span className="text-xs font-bold uppercase text-purple-700 tracking-wider">
                               Job Description Alignment Engine
                             </span>
-                            <h3 className="text-xl font-black text-white mt-1">
+                            <h3 className="font-heading text-xl font-extrabold text-[#0A0E1A] mt-1">
                               Match Score: {jdMatchAnalysis.matchPercentage}%
                             </h3>
                           </div>
-                          <span className="text-3xl font-black text-purple-400 bg-purple-500/15 px-4 py-2 rounded-2xl border border-purple-500/30">
+                          <span className="text-3xl font-extrabold font-mono text-purple-700 bg-purple-50 px-4 py-2 rounded-2xl border border-purple-200">
                             {jdMatchAnalysis.matchPercentage}%
                           </span>
                         </div>
@@ -2097,8 +1736,8 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                         {/* Matched Keywords */}
                         <div className="space-y-2">
                           <div className="flex items-center gap-2">
-                            <CheckCircle2 size={15} className="text-emerald-400" />
-                            <span className="text-xs font-bold text-emerald-400">
+                            <CheckCircle2 size={15} className="text-[#059669]" />
+                            <span className="text-xs font-bold text-[#065F46]">
                               Matched Requirements ({jdMatchAnalysis.matched.length}):
                             </span>
                           </div>
@@ -2106,7 +1745,7 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                             {jdMatchAnalysis.matched.map((m) => (
                               <span
                                 key={m}
-                                className="rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-emerald-300 font-mono text-xs"
+                                className="rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1 text-[#065F46] font-mono text-xs font-semibold"
                               >
                                 {m}
                               </span>
@@ -2116,38 +1755,38 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                         {/* Missing Keywords with 1-click add */}
                         {jdMatchAnalysis.missing.length > 0 && (
-                          <div className="space-y-2 pt-2 border-t border-purple-500/20">
+                          <div className="space-y-2 pt-3 border-t border-gray-200">
                             <div className="flex items-center gap-2">
-                              <AlertTriangle size={15} className="text-amber-400" />
-                              <span className="text-xs font-bold text-amber-400">
+                              <AlertTriangle size={15} className="text-amber-600" />
+                              <span className="text-xs font-bold text-amber-800">
                                 Missing High-Priority Keywords ({jdMatchAnalysis.missing.length}):
                               </span>
                             </div>
-                            <div className="flex items-center justify-between">
-                              <p className="text-[11px] text-[#8f9d8a]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[11px] text-[#5A6478]">
                                 Click any keyword below or auto-inject all to reach 100% alignment:
                               </p>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  jdMatchAnalysis.missing.forEach((m) => handleAddKeywordToResume(m));
+                                  injectKeywordsToResume(jdMatchAnalysis.missing);
                                   triggerToast(`Auto-injected ${jdMatchAnalysis.missing.length} missing keywords!`);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-400/40 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-400/30 transition shadow-sm"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#E5322D] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#D32F2F] transition shadow-2xs"
                               >
-                                ⚡ Auto-Inject All Missing
+                                Auto-Inject All Missing
                               </button>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {jdMatchAnalysis.missing.map((m) => (
                                 <button
                                   key={m}
-                                  onClick={() => handleAddKeywordToResume(m)}
-                                  className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 text-amber-300 font-mono text-xs hover:bg-amber-500/30 transition flex items-center gap-1 group"
+                                  onClick={() => injectKeywordsToResume(m)}
+                                  className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-900 font-mono text-xs hover:bg-amber-100 transition flex items-center gap-1 group"
                                   title="Click to add to resume text"
                                 >
                                   <span>+ {m}</span>
-                                  <span className="opacity-0 group-hover:opacity-100 text-[10px] text-white">
+                                  <span className="opacity-0 group-hover:opacity-100 text-[10px] font-bold">
                                     [Add]
                                   </span>
                                 </button>
@@ -2157,9 +1796,8 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                         )}
                       </>
                     ) : (
-                      <p className="text-xs text-[#8f9d8a]">
-                        Paste a Job Description in the left panel to trigger real-time semantic gap
-                        analysis.
+                      <p className="text-xs text-[#5A6478]">
+                        Paste a Job Description in the left panel to trigger real-time semantic gap analysis.
                       </p>
                     )}
                   </div>
@@ -2167,47 +1805,47 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB 4: COMPLIANCE MATRIX */}
                 {activeTab === "checks" && (
-                  <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-4">
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                      <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                         ATS Parsing Compliance Matrix
                       </h3>
-                      <span className="text-[11px] text-[#788874]">Industry Heuristics</span>
+                      <span className="text-[11px] text-[#5A6478]">Industry Heuristics</span>
                     </div>
 
                     <div className="space-y-2.5">
                       {auditData.hardChecks.map((chk, i) => (
                         <div
                           key={i}
-                          className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-white/[0.02] border border-white/5"
+                          className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-gray-200"
                         >
                           <div className="flex items-start gap-2.5">
                             {chk.status === "PASS" ? (
                               <CheckCircle2
                                 size={16}
-                                className="text-[#c5ff55] shrink-0 mt-0.5"
+                                className="text-[#059669] shrink-0 mt-0.5"
                               />
                             ) : (
                               <AlertTriangle
                                 size={16}
-                                className="text-amber-400 shrink-0 mt-0.5"
+                                className="text-amber-600 shrink-0 mt-0.5"
                               />
                             )}
                             <div>
-                              <span className="text-xs font-bold text-white block">
+                              <span className="text-xs font-bold text-[#0A0E1A] block">
                                 {chk.rule}
                               </span>
-                              <span className="text-[11px] text-[#8f9d8a] leading-relaxed">
+                              <span className="text-[11px] text-[#5A6478] leading-relaxed">
                                 {chk.note}
                               </span>
                             </div>
                           </div>
 
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase shrink-0 ${
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase shrink-0 border ${
                               chk.status === "PASS"
-                                ? "bg-[#c5ff55]/10 text-[#c5ff55] border border-[#c5ff55]/30"
-                                : "bg-amber-400/10 text-amber-300 border border-amber-400/30"
+                                ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
                             }`}
                           >
                             {chk.status}
@@ -2217,14 +1855,14 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                     </div>
 
                     {/* Actionable recommendations */}
-                    <div className="mt-6 pt-6 border-t border-white/10">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+                    <div className="mt-6 pt-6 border-t border-gray-200">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0E1A] mb-3">
                         Strategic Recommendations
                       </h4>
-                      <ul className="space-y-2 text-xs text-[#aab1a1]">
+                      <ul className="space-y-2 text-xs text-[#5A6478]">
                         {auditData.recommendations.map((rec, i) => (
                           <li key={i} className="flex items-start gap-2">
-                            <ArrowRight size={14} className="text-[#c5ff55] shrink-0 mt-0.5" />
+                            <ArrowRight size={14} className="text-[#E5322D] shrink-0 mt-0.5" />
                             <span>{rec}</span>
                           </li>
                         ))}
@@ -2235,44 +1873,22 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                 {/* TAB 5: AI BULLET POINT OPTIMIZER */}
                 {activeTab === "rewriter" && (
-                  <div className="rounded-3xl border border-white/10 bg-[#161a14] p-6 sm:p-8 shadow-xl space-y-5">
-                    <div className="flex items-center justify-between">
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
-                        <Sparkles size={16} className="text-[#c5ff55]" />
-                        <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                        <Sparkles size={16} className="text-[#E5322D]" />
+                        <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A]">
                           AI Experience Bullet Optimizer
                         </h3>
                       </div>
-                      <span className="text-[10px] font-bold text-[#c5ff55] bg-[#c5ff55]/10 px-2 py-0.5 rounded border border-[#c5ff55]/20">
+                      <span className="text-[10px] font-bold text-[#B91C1C] bg-[#FEF2F2] px-2 py-0.5 rounded border border-[#FECACA]">
                         FAANG Heuristic Engine
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#8f9d8a]">
-                      Paste any weak bullet point from your resume or pick a preset sample to
-                      generate high-impact, metric-driven ATS rewrites:
+                    <p className="text-xs text-[#5A6478]">
+                      Paste a bullet point from your resume to generate high-impact, metric-driven ATS rewrites:
                     </p>
-
-                    {/* Quick Weak Samples */}
-                    <div className="flex flex-wrap gap-2">
-                      {WEAK_BULLET_SAMPLES.map((sample, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => {
-                            setActiveWeakSampleIdx(idx);
-                            setCustomBulletInput(sample.raw);
-                            setGeneratedRewrites(sample.rewrites);
-                          }}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition border ${
-                            activeWeakSampleIdx === idx
-                              ? "bg-[#c5ff55]/20 text-[#c5ff55] border-[#c5ff55]/40"
-                              : "bg-white/5 text-[#8f9d8a] border-white/10 hover:bg-white/10"
-                          }`}
-                        >
-                          {sample.label}
-                        </button>
-                      ))}
-                    </div>
 
                     {/* Input box */}
                     <div className="space-y-2">
@@ -2281,12 +1897,12 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                         value={customBulletInput}
                         onChange={(e) => setCustomBulletInput(e.target.value)}
                         placeholder="Paste a bullet point here (e.g., 'Helped write backend APIs in Spring Boot')"
-                        className="w-full rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-white placeholder-[#5d6859] focus:border-[#c5ff55] focus:outline-none transition"
+                        className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] placeholder-[#5A6478] focus:border-[#E5322D] focus:bg-white focus:outline-none transition"
                       />
 
                       <button
                         onClick={handleOptimizeCustomBullet}
-                        className="w-full rounded-xl bg-[#c5ff55] py-2.5 text-xs font-black uppercase tracking-wider text-[#14170f] hover:bg-[#d5ff83] transition shadow-sm flex items-center justify-center gap-1.5"
+                        className="w-full rounded-xl bg-[#E5322D] py-2.5 text-xs font-bold text-white hover:bg-[#D32F2F] transition shadow-xs flex items-center justify-center gap-1.5"
                       >
                         <Sparkles size={14} /> Optimize Bullet Point with AI
                       </button>
@@ -2294,32 +1910,32 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
 
                     {/* Generated Rewrites */}
                     <div className="space-y-3 pt-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#788874] block">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#5A6478] block">
                         Generated FAANG-Grade ATS Rewrites:
                       </span>
 
                       {generatedRewrites.map((rewrite, idx) => (
                         <div
                           key={idx}
-                          className="rounded-2xl border border-white/10 bg-black/30 p-4 transition hover:border-[#c5ff55]/40"
+                          className="rounded-xl border border-gray-200 bg-[#F8FAFC] p-4 transition hover:border-[#E5322D]/40"
                         >
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-[#c5ff55] bg-[#c5ff55]/10 px-2 py-0.5 rounded border border-[#c5ff55]/20">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#065F46] bg-[#ECFDF5] px-2 py-0.5 rounded border border-[#A7F3D0]">
                               {rewrite.tag}
                             </span>
                             <button
                               onClick={() => handleCopyBullet(rewrite.text, idx)}
-                              className="inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/10 transition"
+                              className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[10px] font-bold text-[#0A0E1A] hover:bg-gray-50 transition"
                             >
                               {copiedBulletIdx === idx ? (
-                                <Check size={12} className="text-[#c5ff55]" />
+                                <Check size={12} className="text-[#059669]" />
                               ) : (
                                 <Copy size={12} />
                               )}
                               {copiedBulletIdx === idx ? "Copied!" : "Copy"}
                             </button>
                           </div>
-                          <p className="text-xs text-white leading-relaxed font-mono">
+                          <p className="text-xs text-[#0A0E1A] leading-relaxed font-mono">
                             • {rewrite.text}
                           </p>
                         </div>
@@ -2328,6 +1944,18 @@ Generated by Knightzone ATS Diagnostic Lab (https://knightzone.dev/resume-streng
                   </div>
                 )}
               </>
+            )}
+
+            {!auditData && (
+              <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center space-y-2">
+                <FileCheck size={36} className="mx-auto text-[#94A3B8]" />
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+                  Upload or Paste Your Resume to Run ATS Audit
+                </h3>
+                <p className="text-xs text-[#5A6478] max-w-md mx-auto">
+                  Upload a PDF/DOCX/TXT resume or paste your resume text and optional target job description on the left to inspect ATS scores, missing keywords, and action verb upgrades.
+                </p>
+              </div>
             )}
           </div>
         </div>

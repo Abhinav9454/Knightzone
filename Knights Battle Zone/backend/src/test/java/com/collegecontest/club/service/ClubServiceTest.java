@@ -134,6 +134,33 @@ class ClubServiceTest {
         );
     }
 
+    @Test
+    void listClubs_anonymousUserReturnsPublicClubsWithSingleBatchCountQuery() {
+        User owner = user(1L, "owner@example.com", "Owner");
+        Club pub = club(10L, owner, ClubVisibility.PUBLIC);
+
+        when(clubRepository.findByVisibility(ClubVisibility.PUBLIC)).thenReturn(List.of(pub));
+        when(clubMemberRepository.countMembersByClubIds(List.of(10L)))
+                .thenReturn(List.<Object[]>of(new Object[]{10L, 4L}));
+
+        List<com.collegecontest.club.dto.ClubSummaryDTO> clubs = clubService.listClubs(null);
+
+        assertThat(clubs).hasSize(1);
+        assertThat(clubs.get(0).memberCount()).isEqualTo(4L);
+        assertThat(clubs.get(0).joined()).isFalse();
+        verify(clubMemberRepository, never()).findByClubIdAndUserId(any(), any());
+        verify(clubMemberRepository, never()).countByClubId(any());
+    }
+
+    @Test
+    void getClub_anonymousRejectedFromPrivateClub() {
+        User owner = user(1L, "owner@example.com", "Owner");
+        Club priv = club(20L, owner, ClubVisibility.PRIVATE);
+        when(clubRepository.findById(20L)).thenReturn(Optional.of(priv));
+
+        assertThrows(ResponseStatusException.class, () -> clubService.getClub(20L, "anonymousUser"));
+    }
+
     private static User user(Long id, String email, String name) {
         User user = new User();
         user.setId(id);

@@ -62,7 +62,7 @@ public class Duel {
     private Integer player2RatingAfter;
 
     @Lob
-    @Column(name = "game_data")
+    @Column(name = "game_data", columnDefinition = "LONGTEXT")
     private String gameData;
 
     @Column(name = "winner_id")

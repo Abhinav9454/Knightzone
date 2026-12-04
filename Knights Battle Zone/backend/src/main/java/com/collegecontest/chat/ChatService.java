@@ -14,18 +14,19 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final int MAX_HISTORY_SIZE = 100;
+    private static final int MAX_SESSIONS = 1000;
+    private static final Duration SESSION_TTL = Duration.ofMinutes(30);
 
     @Value("${gemini.api.key:${GEMINI_API_KEY:}}")
     private String geminiApiKey;
 
-    @Value("${gemini.model:${GEMINI_MODEL:gemini-1.5-flash}}")
+    @Value("${gemini.api.model:${GEMINI_MODEL:gemini-1.5-flash}}")
     private String geminiModel;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -33,8 +34,30 @@ public class ChatService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    private final Map<String, List<ChatMessageDTO>> historyBySession = new ConcurrentHashMap<>();
-    private final Map<String, List<Integer>> ratingsBySession = new ConcurrentHashMap<>();
+    private static final class SessionBucket<T> {
+        final List<T> items = new ArrayList<>();
+        volatile Instant lastAccessedAt = Instant.now();
+    }
+
+    private final Map<String, SessionBucket<ChatMessageDTO>> historyBySession =
+            Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, SessionBucket<ChatMessageDTO>> eldest) {
+                    return size() > MAX_SESSIONS || isExpired(eldest.getValue().lastAccessedAt);
+                }
+            });
+
+    private final Map<String, SessionBucket<Integer>> ratingsBySession =
+            Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, SessionBucket<Integer>> eldest) {
+                    return size() > MAX_SESSIONS || isExpired(eldest.getValue().lastAccessedAt);
+                }
+            });
+
+    private static boolean isExpired(Instant lastAccessedAt) {
+        return lastAccessedAt != null && lastAccessedAt.plus(SESSION_TTL).isBefore(Instant.now());
+    }
 
     public ChatResponseDTO reply(ChatRequestDTO request) {
         String sessionId = normalizeSessionId(request.getSessionId());
@@ -63,12 +86,14 @@ public class ChatService {
 
     public List<ChatMessageDTO> getHistory(String sessionId) {
         String safeSessionId = normalizeSessionId(sessionId);
-        List<ChatMessageDTO> history = historyBySession.get(safeSessionId);
-        if (history == null) {
-            return List.of();
-        }
-        synchronized (history) {
-            return new ArrayList<>(history);
+        synchronized (historyBySession) {
+            SessionBucket<ChatMessageDTO> bucket = historyBySession.get(safeSessionId);
+            if (bucket == null || isExpired(bucket.lastAccessedAt)) {
+                historyBySession.remove(safeSessionId);
+                return List.of();
+            }
+            bucket.lastAccessedAt = Instant.now();
+            return new ArrayList<>(bucket.items);
         }
     }
 
@@ -81,18 +106,23 @@ public class ChatService {
             return;
         }
         String sessionId = normalizeSessionId(feedbackDTO.getSessionId());
-        List<Integer> ratings = ratingsBySession.computeIfAbsent(
-                sessionId, ignored -> Collections.synchronizedList(new ArrayList<>()));
-        ratings.add(rating);
+        synchronized (ratingsBySession) {
+            SessionBucket<Integer> bucket = ratingsBySession.computeIfAbsent(sessionId, ignored -> new SessionBucket<>());
+            bucket.lastAccessedAt = Instant.now();
+            bucket.items.add(rating);
+            if (bucket.items.size() > MAX_HISTORY_SIZE) {
+                bucket.items.subList(0, bucket.items.size() - MAX_HISTORY_SIZE).clear();
+            }
+        }
     }
 
     private void addMessage(String sessionId, ChatMessageDTO message) {
-        List<ChatMessageDTO> history = historyBySession.computeIfAbsent(
-                sessionId, ignored -> Collections.synchronizedList(new ArrayList<>()));
-        synchronized (history) {
-            history.add(message);
-            if (history.size() > MAX_HISTORY_SIZE) {
-                history.subList(0, history.size() - MAX_HISTORY_SIZE).clear();
+        synchronized (historyBySession) {
+            SessionBucket<ChatMessageDTO> bucket = historyBySession.computeIfAbsent(sessionId, ignored -> new SessionBucket<>());
+            bucket.lastAccessedAt = Instant.now();
+            bucket.items.add(message);
+            if (bucket.items.size() > MAX_HISTORY_SIZE) {
+                bucket.items.subList(0, bucket.items.size() - MAX_HISTORY_SIZE).clear();
             }
         }
     }

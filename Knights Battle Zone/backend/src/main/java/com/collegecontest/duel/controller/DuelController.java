@@ -17,8 +17,11 @@ import com.collegecontest.duel.dto.DuelSubmitRequest;
 import com.collegecontest.duel.exception.DuelNotFoundException;
 import com.collegecontest.duel.service.DuelInsightsService;
 import com.collegecontest.duel.service.DuelService;
+import com.collegecontest.model.Submission;
 import com.collegecontest.model.User;
+import com.collegecontest.repository.SubmissionRepository;
 import com.collegecontest.repository.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -26,7 +29,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/duels")
@@ -35,11 +45,17 @@ public class DuelController {
     private final DuelService duelService;
     private final DuelInsightsService duelInsightsService;
     private final UserRepository userRepository;
+    private final SubmissionRepository submissionRepository;
 
-    public DuelController(DuelService duelService, DuelInsightsService duelInsightsService, UserRepository userRepository) {
+    public DuelController(
+            DuelService duelService,
+            DuelInsightsService duelInsightsService,
+            UserRepository userRepository,
+            ObjectProvider<SubmissionRepository> submissionRepositoryProvider) {
         this.duelService = duelService;
         this.duelInsightsService = duelInsightsService;
         this.userRepository = userRepository;
+        this.submissionRepository = submissionRepositoryProvider.getIfAvailable();
     }
 
     @GetMapping
@@ -169,7 +185,10 @@ public class DuelController {
 
     @GetMapping("/fairplay/flags")
     public ResponseEntity<List<DuelFairPlayFlagDTO>> flagsForDuel(@RequestParam Long duelId) {
-        currentUserId();
+        Long currentUserId = currentUserId();
+        if (!com.collegecontest.config.SecurityUtils.isCurrentUserAdmin()) {
+            duelService.getDuelForUser(duelId, currentUserId);
+        }
         return ResponseEntity.ok(duelInsightsService.getFlagsForDuel(duelId));
     }
 
@@ -197,56 +216,138 @@ public class DuelController {
     }
 
     @GetMapping("/{id:\\d+}/replay")
-    public ResponseEntity<java.util.Map<String, Object>> getReplayData(@PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> getReplayData(@PathVariable Long id) {
         Long currentUserId = currentUserId();
-        java.util.Map<String, Object> replay = new java.util.LinkedHashMap<>();
-        replay.put("duelId", id);
-        replay.put("durationSeconds", 240);
-        replay.put("player1Name", "You");
-        replay.put("player2Name", "Opponent");
-        replay.put("player1Language", "Java");
-        replay.put("player2Language", "C++");
+        DuelDTO duel = duelService.getDuelForUser(id, currentUserId);
+        List<Submission> p1Subs = findParticipantSubmissions(duel.getChallengerId(), duel);
+        List<Submission> p2Subs = findParticipantSubmissions(duel.getOpponentId(), duel);
 
-        // Keystroke playback checkpoints (0s, 30s, 60s, 120s, 180s, 240s)
-        java.util.List<java.util.Map<String, Object>> frames = java.util.List.of(
-            java.util.Map.of("timestamp", 15, "p1Length", 45, "p2Length", 30, "p1Code", "class Solution {\n    public int maxSubArray(int[] nums) {\n", "p2Code", "#include <vector>\nusing namespace std;\n"),
-            java.util.Map.of("timestamp", 60, "p1Length", 120, "p2Length", 95, "p1Code", "class Solution {\n    public int maxSubArray(int[] nums) {\n        int maxSoFar = nums[0];\n        int curr = nums[0];\n", "p2Code", "#include <vector>\nint solve(vector<int>& v) {\n    int ans = v[0];\n"),
-            java.util.Map.of("timestamp", 150, "p1Length", 240, "p2Length", 180, "p1Code", "class Solution {\n    public int maxSubArray(int[] nums) {\n        int maxSoFar = nums[0];\n        int curr = nums[0];\n        for (int i = 1; i < nums.length; i++) {\n            curr = Math.max(nums[i], curr + nums[i]);\n            maxSoFar = Math.max(maxSoFar, curr);\n        }\n        return maxSoFar;\n    }\n}", "p2Code", "#include <vector>\nint solve(vector<int>& v) {\n    int ans = v[0];\n    for(int x : v) ans = max(ans, x);\n    return ans;\n}")
-        );
+        Submission p1Latest = p1Subs.isEmpty() ? null : p1Subs.get(p1Subs.size() - 1);
+        Submission p2Latest = p2Subs.isEmpty() ? null : p2Subs.get(p2Subs.size() - 1);
 
+        LocalDateTime anchor = duel.getStartedAt() != null ? duel.getStartedAt() : duel.getCreatedAt();
+        List<Submission> timeline = new ArrayList<>(p1Subs);
+        timeline.addAll(p2Subs);
+        timeline.sort(Comparator.comparing(Submission::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        List<Map<String, Object>> frames = new ArrayList<>();
+        String runningP1 = "";
+        String runningP2 = "";
+        for (Submission sub : timeline) {
+            boolean isP1 = sub.getUser() != null && Objects.equals(sub.getUser().getId(), duel.getChallengerId());
+            if (isP1) {
+                runningP1 = sub.getCode() != null ? sub.getCode() : "";
+            } else {
+                runningP2 = sub.getCode() != null ? sub.getCode() : "";
+            }
+            long offsetSec = (anchor != null && sub.getSubmittedAt() != null)
+                    ? Math.max(0L, Duration.between(anchor, sub.getSubmittedAt()).getSeconds())
+                    : 0L;
+            Map<String, Object> frame = new LinkedHashMap<>();
+            frame.put("timestamp", offsetSec);
+            frame.put("p1Length", runningP1.length());
+            frame.put("p2Length", runningP2.length());
+            frame.put("p1Code", runningP1);
+            frame.put("p2Code", runningP2);
+            frame.put("event", (isP1 ? "P1" : "P2") + " submitted (" + sub.getStatus() + ")");
+            frames.add(frame);
+        }
+
+        Map<String, Object> replay = new LinkedHashMap<>();
+        replay.put("duelId", duel.getId());
+        replay.put("problemId", duel.getProblemId());
+        replay.put("problemTitle", duel.getProblemTitle());
+        replay.put("durationSeconds", duel.getDurationSeconds() != null ? duel.getDurationSeconds() : 0);
+        replay.put("player1Name", duel.getChallengerName() != null ? duel.getChallengerName() : "Player 1");
+        replay.put("player2Name", duel.getOpponentName() != null ? duel.getOpponentName() : "Player 2");
+        replay.put("player1Language", p1Latest != null ? p1Latest.getLanguage() : null);
+        replay.put("player2Language", p2Latest != null ? p2Latest.getLanguage() : null);
         replay.put("frames", frames);
-        replay.put("p1FinalCode", "class Solution {\n    public int maxSubArray(int[] nums) {\n        int maxSoFar = nums[0];\n        int curr = nums[0];\n        for (int i = 1; i < nums.length; i++) {\n            curr = Math.max(nums[i], curr + nums[i]);\n            maxSoFar = Math.max(maxSoFar, curr);\n        }\n        return maxSoFar;\n    }\n}");
-        replay.put("p2FinalCode", "#include <vector>\n#include <algorithm>\nusing namespace std;\n\nint solve(vector<int>& v) {\n    int ans = v[0];\n    int sum = 0;\n    for(int x : v) {\n        sum += x;\n        ans = max(ans, sum);\n        if(sum < 0) sum = 0;\n    }\n    return ans;\n}");
-
+        replay.put("p1FinalCode", p1Latest != null && p1Latest.getCode() != null ? p1Latest.getCode() : "");
+        replay.put("p2FinalCode", p2Latest != null && p2Latest.getCode() != null ? p2Latest.getCode() : "");
         return ResponseEntity.ok(replay);
     }
 
     @GetMapping("/{id:\\d+}/insights")
-    public ResponseEntity<java.util.Map<String, Object>> getDuelInsights(@PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> getDuelInsights(@PathVariable Long id) {
         Long currentUserId = currentUserId();
-        java.util.Map<String, Object> insights = new java.util.LinkedHashMap<>();
-        insights.put("duelId", id);
-        insights.put("timeToFirstPassSecondsP1", 142);
-        insights.put("timeToFirstPassSecondsP2", 215);
-        insights.put("typingWpmP1", 76);
-        insights.put("typingWpmP2", 58);
-        insights.put("keystrokeEfficiencyP1", 94);
-        insights.put("keystrokeEfficiencyP2", 82);
-        insights.put("totalSubmissionsP1", 1);
-        insights.put("totalSubmissionsP2", 3);
-        insights.put("winner", "P1");
+        DuelDTO duel = duelService.getDuelForUser(id, currentUserId);
+        List<Submission> p1Subs = findParticipantSubmissions(duel.getChallengerId(), duel);
+        List<Submission> p2Subs = findParticipantSubmissions(duel.getOpponentId(), duel);
+        LocalDateTime anchor = duel.getStartedAt() != null ? duel.getStartedAt() : duel.getCreatedAt();
 
-        // Time series for code speed comparison graph
-        java.util.List<java.util.Map<String, Object>> speedGraph = java.util.List.of(
-            java.util.Map.of("time", "00:30", "p1Chars", 45, "p2Chars", 30),
-            java.util.Map.of("time", "01:00", "p1Chars", 120, "p2Chars", 95),
-            java.util.Map.of("time", "01:30", "p1Chars", 195, "p2Chars", 140),
-            java.util.Map.of("time", "02:22", "p1Chars", 270, "p2Chars", 210, "event", "P1 Passed 5/5 Test Cases"),
-            java.util.Map.of("time", "03:35", "p1Chars", 270, "p2Chars", 255, "event", "P2 Passed 5/5 Test Cases")
-        );
+        Long p1PassSec = firstAcceptedOffsetSeconds(p1Subs, anchor);
+        Long p2PassSec = firstAcceptedOffsetSeconds(p2Subs, anchor);
+
+        List<Submission> timeline = new ArrayList<>(p1Subs);
+        timeline.addAll(p2Subs);
+        timeline.sort(Comparator.comparing(Submission::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        List<Map<String, Object>> speedGraph = new ArrayList<>();
+        int lastP1Chars = 0;
+        int lastP2Chars = 0;
+        for (Submission sub : timeline) {
+            boolean isP1 = sub.getUser() != null && Objects.equals(sub.getUser().getId(), duel.getChallengerId());
+            int len = sub.getCode() != null ? sub.getCode().length() : 0;
+            if (isP1) {
+                lastP1Chars = len;
+            } else {
+                lastP2Chars = len;
+            }
+            long offsetSec = (anchor != null && sub.getSubmittedAt() != null)
+                    ? Math.max(0L, Duration.between(anchor, sub.getSubmittedAt()).getSeconds())
+                    : 0L;
+            Map<String, Object> point = new LinkedHashMap<>();
+            point.put("time", String.format("%02d:%02d", offsetSec / 60, offsetSec % 60));
+            point.put("p1Chars", lastP1Chars);
+            point.put("p2Chars", lastP2Chars);
+            point.put("event", (isP1 ? "P1" : "P2") + " " + sub.getStatus());
+            speedGraph.add(point);
+        }
+
+        Map<String, Object> insights = new LinkedHashMap<>();
+        insights.put("duelId", duel.getId());
+        insights.put("status", duel.getStatus());
+        insights.put("timeToFirstPassSecondsP1", p1PassSec);
+        insights.put("timeToFirstPassSecondsP2", p2PassSec);
+        insights.put("totalSubmissionsP1", p1Subs.size());
+        insights.put("totalSubmissionsP2", p2Subs.size());
+        insights.put("player1Score", duel.getPlayer1Score());
+        insights.put("player2Score", duel.getPlayer2Score());
+        insights.put("eloDeltaP1", computeDelta(duel.getPlayer1RatingBefore(), duel.getPlayer1RatingAfter()));
+        insights.put("eloDeltaP2", computeDelta(duel.getPlayer2RatingBefore(), duel.getPlayer2RatingAfter()));
+        insights.put("winner", duel.getWinner());
+        insights.put("winnerId", duel.getWinnerId());
         insights.put("speedComparisonGraph", speedGraph);
-
         return ResponseEntity.ok(insights);
+    }
+
+    private List<Submission> findParticipantSubmissions(Long userId, DuelDTO duel) {
+        if (submissionRepository == null || userId == null || userId <= 0 || duel.getProblemId() == null || duel.getProblemId() <= 0) {
+            return List.of();
+        }
+        LocalDateTime startWindow = duel.getStartedAt() != null ? duel.getStartedAt() : duel.getCreatedAt();
+        LocalDateTime endWindow = duel.getCompletedAt() != null ? duel.getCompletedAt().plusSeconds(5) : null;
+        return submissionRepository.findByUserIdAndProblemIdOrderBySubmittedAtDesc(userId, duel.getProblemId()).stream()
+                .filter(s -> s.getSubmittedAt() == null || startWindow == null || !s.getSubmittedAt().isBefore(startWindow.minusSeconds(5)))
+                .filter(s -> s.getSubmittedAt() == null || endWindow == null || !s.getSubmittedAt().isAfter(endWindow))
+                .sorted(Comparator.comparing(Submission::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+    }
+
+    private static Long firstAcceptedOffsetSeconds(List<Submission> submissions, LocalDateTime anchor) {
+        if (anchor == null) {
+            return null;
+        }
+        return submissions.stream()
+                .filter(s -> "ACCEPTED".equalsIgnoreCase(s.getStatus()) && s.getSubmittedAt() != null)
+                .findFirst()
+                .map(s -> Math.max(0L, Duration.between(anchor, s.getSubmittedAt()).getSeconds()))
+                .orElse(null);
+    }
+
+    private static Integer computeDelta(Integer before, Integer after) {
+        return (before != null && after != null) ? (after - before) : null;
     }
 
     @ExceptionHandler(DuelNotFoundException.class)

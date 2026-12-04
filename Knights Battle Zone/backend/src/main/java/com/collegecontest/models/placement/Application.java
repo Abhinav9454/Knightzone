@@ -2,6 +2,8 @@ package com.collegecontest.models.placement;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -24,6 +26,8 @@ public class Application {
     private Long studentId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 32)
     private Status status = Status.APPLIED;
 
     private LocalDateTime appliedDate;

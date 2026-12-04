@@ -4,6 +4,7 @@ import com.collegecontest.dto.SubmissionDTO;
 import com.collegecontest.judge.events.JudgeResultEvent;
 import com.collegecontest.model.Contest;
 import com.collegecontest.model.Problem;
+import com.collegecontest.model.Role;
 import com.collegecontest.model.Submission;
 import com.collegecontest.model.User;
 import com.collegecontest.repository.ContestParticipantRepository;
@@ -26,6 +27,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -237,6 +239,40 @@ class SubmissionServiceTest {
         assertEquals(245, queued.getExecutionTime());
         assertEquals("ok", queued.getOutput());
         assertNull(queued.getJudgeSubmissionId());
+    }
+
+    @Test
+    void getSubmissionsByProblem_nonAdminSeesOnlyOwnSubmissions() {
+        User student = buildUser(10L, "student@e.com");
+        student.setRole(Role.USER);
+        Problem problem = buildProblem(20L, "1", "1");
+        Submission own = new Submission();
+        own.setId(101L);
+        own.setProblem(problem);
+        own.setUser(student);
+        own.setCode("print(1)");
+        own.setStatus("ACCEPTED");
+
+        when(userRepository.findByEmail("student@e.com")).thenReturn(Optional.of(student));
+        when(submissionRepository.findByUserIdAndProblemIdOrderBySubmittedAtDesc(10L, 20L)).thenReturn(List.of(own));
+
+        var result = submissionService.getSubmissionsByProblem(20L, "student@e.com");
+
+        assertEquals(1, result.size());
+        assertEquals(101L, result.get(0).getId());
+        verify(submissionRepository, never()).findByProblemIdOrderBySubmittedAtDesc(20L);
+    }
+
+    @Test
+    void getSubmissionsByProblem_adminSeesAllSubmissions() {
+        User admin = buildUser(1L, "admin@e.com");
+        admin.setRole(Role.ADMIN);
+        when(userRepository.findByEmail("admin@e.com")).thenReturn(Optional.of(admin));
+        when(submissionRepository.findByProblemIdOrderBySubmittedAtDesc(20L)).thenReturn(List.of());
+
+        submissionService.getSubmissionsByProblem(20L, "admin@e.com");
+
+        verify(submissionRepository).findByProblemIdOrderBySubmittedAtDesc(20L);
     }
 
     private User buildUser(Long id, String email) {

@@ -19,20 +19,64 @@ API.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for handling 401
+let refreshPromise = null;
+
+const clearStoredAuth = () => {
+  localStorage.removeItem("kbz_token");
+  localStorage.removeItem("kbz_refresh_token");
+  localStorage.removeItem("kbz_user");
+  window.dispatchEvent(new CustomEvent("kbz:auth-cleared"));
+};
+
+// Response interceptor for handling 401 with silent refresh-token rotation
 API.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response && error.response.status === 401) {
+  async (error) => {
+    const originalRequest = error.config;
+    if (error.response && error.response.status === 401 && originalRequest) {
+      const url = originalRequest.url || "";
       const isAuthRequest =
-        error.config?.url?.includes("/auth/login") ||
-        error.config?.url?.includes("/auth/register");
-      if (!isAuthRequest) {
-        localStorage.removeItem("kbz_token");
-        localStorage.removeItem("kbz_user");
+        url.includes("/auth/login") ||
+        url.includes("/auth/register") ||
+        url.includes("/auth/refresh");
 
-        // Allow guest browsing: only redirect to login if an active mutation failed or on restricted pages
-        const method = (error.config?.method || "get").toLowerCase();
+      if (!isAuthRequest && !originalRequest._retry) {
+        const refreshToken = localStorage.getItem("kbz_refresh_token");
+        if (refreshToken) {
+          originalRequest._retry = true;
+          try {
+            if (!refreshPromise) {
+              refreshPromise = axios
+                .post("/api/auth/refresh", { refreshToken })
+                .finally(() => {
+                  refreshPromise = null;
+                });
+            }
+            const refreshRes = await refreshPromise;
+            const newToken = refreshRes.data?.token;
+            if (newToken) {
+              localStorage.setItem("kbz_token", newToken);
+              if (refreshRes.data?.refreshToken) {
+                localStorage.setItem("kbz_refresh_token", refreshRes.data.refreshToken);
+              }
+              if (refreshRes.data?.user) {
+                localStorage.setItem("kbz_user", JSON.stringify(refreshRes.data.user));
+              }
+              window.dispatchEvent(
+                new CustomEvent("kbz:auth-updated", { detail: refreshRes.data })
+              );
+              originalRequest.headers = originalRequest.headers || {};
+              originalRequest.headers.Authorization = `Bearer ${newToken}`;
+              return API(originalRequest);
+            }
+          } catch {
+            // Refresh failed; fall through to clear session
+          }
+        }
+
+        clearStoredAuth();
+
+        const method = (originalRequest.method || "get").toLowerCase();
         const isMutation =
           method === "post" ||
           method === "put" ||
@@ -62,6 +106,9 @@ export const authApi = {
     const response = await API.post("/auth/login", credentials);
     if (response.data?.token) {
       localStorage.setItem("kbz_token", response.data.token);
+      if (response.data?.refreshToken) {
+        localStorage.setItem("kbz_refresh_token", response.data.refreshToken);
+      }
       localStorage.setItem("kbz_user", JSON.stringify(response.data.user || { email: credentials.email }));
     }
     return response.data;
@@ -71,13 +118,21 @@ export const authApi = {
     const response = await API.post("/auth/register", userData);
     if (response.data?.token) {
       localStorage.setItem("kbz_token", response.data.token);
+      if (response.data?.refreshToken) {
+        localStorage.setItem("kbz_refresh_token", response.data.refreshToken);
+      }
       localStorage.setItem("kbz_user", JSON.stringify(response.data.user || { email: userData.email, name: userData.name }));
     }
     return response.data;
   },
 
   logout: () => {
+    const refreshToken = localStorage.getItem("kbz_refresh_token");
+    if (refreshToken) {
+      API.post("/auth/logout", { refreshToken }).catch(() => {});
+    }
     localStorage.removeItem("kbz_token");
+    localStorage.removeItem("kbz_refresh_token");
     localStorage.removeItem("kbz_user");
   },
 
@@ -464,7 +519,7 @@ export const adminApi = {
   },
 
   getUsers: async () => {
-    const response = await API.get("/users/peers");
+    const response = await API.get("/users");
     return response.data;
   },
 
@@ -969,12 +1024,22 @@ export const auditLogsApi = {
     return response.data;
   },
 
+  exportCsv: async () => {
+    const response = await API.get("/audit-logs/export", { responseType: "blob" });
+    return response.data;
+  },
+
   exportCsvUrl: () => "/api/audit-logs/export",
 };
 
 export const systemConfigApi = {
   getConfig: async () => {
     const response = await API.get("/admin/config");
+    return response.data;
+  },
+
+  getPublicConfig: async () => {
+    const response = await API.get("/system/public-config");
     return response.data;
   },
 

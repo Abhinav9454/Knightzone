@@ -1,9 +1,7 @@
-
 import { useState } from "react";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  Swords,
   ArrowRight,
   Eye,
   EyeOff,
@@ -12,10 +10,10 @@ import {
   Code2,
   AlertCircle,
   Loader2,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { KnightLogo, KnightCrest } from "../components/svg";
-import ThemeToggle from "../components/ThemeToggle";
+import { KnightLogo } from "../components/svg";
 
 const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
@@ -50,118 +48,101 @@ const Login = () => {
   };
 
   return (
-    <main className="grid min-h-screen bg-[#0c0f0a] text-[#e0e4dc] lg:grid-cols-[1.05fr_0.95fr]">
-      {/* Brand panel */}
-      <section className="relative hidden min-h-screen flex-col justify-between overflow-hidden border-r border-white/10 bg-[#121610] p-10 text-white lg:flex xl:p-14">
-        {/* Creative Knight Crest SVG Watermark */}
-        <div className="pointer-events-none absolute -right-12 top-1/4 select-none opacity-15">
-          <KnightCrest className="w-[420px] h-[420px]" glow={true} />
-        </div>
-
-        <Link to="/" className="relative z-10 flex w-fit items-center gap-3 group">
-          <KnightLogo className="h-11 w-11 transition-transform duration-300 group-hover:scale-110" />
-          <span className="text-lg font-black tracking-[0.15em] text-white">
-            KNIGHT<span className="text-[#c5ff55]">ZONE</span>
+    <main className="grid min-h-screen bg-[#F4F5F8] text-[#0A0E1A] lg:grid-cols-[1.05fr_0.95fr]">
+      {/* Left Brand Panel */}
+      <section className="relative hidden min-h-screen flex-col justify-between overflow-hidden border-r border-[#E5E7EB] bg-white p-10 lg:flex xl:p-14">
+        <Link to="/" className="flex w-fit items-center gap-3">
+          <KnightLogo className="h-10 w-10" animated />
+          <span className="font-heading text-2xl font-black tracking-tight text-[#0A0E1A]">
+            KNIGHT<span className="text-[#E5322D]">ZONE</span>
           </span>
         </Link>
 
-        <div className="relative z-10 max-w-xl py-14">
-          <p className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#c5ff55]">
-            <Code2 size={16} />
+        <div className="max-w-xl py-12">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider text-[#E5322D]">
+            <Code2 size={14} />
             Built for problem solvers
-          </p>
+          </span>
 
-          <h1 className="mt-6 text-5xl font-black leading-[1.05] tracking-tight xl:text-7xl">
+          <h1 className="font-heading mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight text-[#0A0E1A] xl:text-6xl">
             Your next
             <br />
             breakthrough
             <br />
-            <span className="text-[#c5ff55]">
-              starts here.
-            </span>
+            <span className="text-[#E5322D]">starts here.</span>
           </h1>
 
-          <p className="mt-6 max-w-md text-sm leading-7 text-[#aab1a1]">
-            Practise algorithms, prepare for competitions, and build the
-            problem-solving habits that make you a stronger developer.
+          <p className="mt-5 max-w-md text-sm leading-7 text-[#5A6478]">
+            Practise algorithms, prepare for rated competitions, and build the problem-solving speed that stands out in engineering interviews.
           </p>
 
-          <div className="mt-10 flex flex-wrap gap-3">
+          <div className="mt-8 flex flex-wrap gap-3">
             {["Practice", "Compete", "Improve"].map((item, index) => (
               <span
                 key={item}
-                className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs font-mono text-white/90"
+                className="rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2 text-xs font-mono font-semibold text-[#0A0E1A]"
               >
-                <span className="mr-2 text-[#c5ff55]">0{index + 1}</span>
+                <span className="mr-2 text-[#E5322D]">0{index + 1}</span>
                 {item}
               </span>
             ))}
           </div>
         </div>
 
-        <p className="relative z-10 text-xs font-mono text-[#788874]">
-          KNIGHTZONE · THINK. SOLVE. COMPETE.
-        </p>
+        <div className="flex items-center gap-2 text-xs font-mono text-[#5A6478]">
+          <ShieldCheck size={15} className="text-[#059669]" />
+          <span>KNIGHTZONE · THINK. SOLVE. COMPETE.</span>
+        </div>
       </section>
 
-      {/* Login form */}
-      <section className="flex min-h-screen flex-col justify-between bg-[#0c0f0a] px-5 py-6 sm:px-10 lg:px-12 xl:px-20">
+      {/* Right Login Form */}
+      <section className="flex min-h-screen flex-col justify-between bg-[#F4F5F8] px-5 py-6 sm:px-10 lg:px-12 xl:px-20">
         <header className="flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <Swords size={23} className="text-[#c5ff55]" />
-            <span className="text-sm font-black tracking-[0.12em] text-white">
-              KNIGHT<span className="text-[#c5ff55]">ZONE</span>
+            <span className="font-heading text-xl font-black tracking-tight text-[#0A0E1A]">
+              KNIGHT<span className="text-[#E5322D]">ZONE</span>
             </span>
           </Link>
 
-          <div className="flex items-center gap-3 ml-auto">
-            <ThemeToggle className="h-8 w-8 sm:h-9 sm:w-9" />
-            <p className="text-xs text-[#788874]">
-              New to Knightzone?{" "}
-              <Link
-                to="/register"
-                className="font-bold text-[#c5ff55] hover:underline"
-              >
-                Create account
-              </Link>
-            </p>
+          <div className="ml-auto text-xs text-[#5A6478]">
+            New to Knightzone?{" "}
+            <Link to="/register" className="font-semibold text-[#E5322D] hover:underline">
+              Create account
+            </Link>
           </div>
         </header>
 
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mx-auto w-full max-w-md py-12"
+          className="mx-auto w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-sm my-8"
         >
-          <div className="mb-8 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#161a14] text-[#c5ff55] shadow-lg">
+          <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#E5322D]">
             <LockKeyhole size={22} />
           </div>
 
-          <p className="text-xs font-mono font-bold uppercase tracking-[0.17em] text-[#c5ff55]">
+          <p className="text-xs font-mono font-bold uppercase tracking-wider text-[#E5322D]">
             Welcome back
           </p>
 
-          <h2 className="mt-3 text-3xl font-black tracking-tight text-white sm:text-4xl">
+          <h2 className="font-heading mt-2 text-2xl font-extrabold tracking-tight text-[#0A0E1A] sm:text-3xl">
             Sign in to your account
           </h2>
 
-          <p className="mt-3 text-sm leading-6 text-[#aab1a1]">
+          <p className="mt-2 text-sm text-[#5A6478]">
             Continue your practice and pick up where you left off.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
             <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-xs font-semibold text-[#aab1a1]"
-              >
+              <label htmlFor="email" className="mb-1.5 block text-xs font-semibold text-[#0A0E1A]">
                 Email address
               </label>
 
               <div className="relative">
                 <Mail
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="email"
@@ -171,28 +152,25 @@ const Login = () => {
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 py-3.5 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-[#5a6b56] focus:border-[#c5ff55] focus:ring-2 focus:ring-[#c5ff55]/20"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] py-3 pl-11 pr-4 text-sm text-[#0A0E1A] outline-none transition placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:ring-2 focus:ring-[#E5322D]/20"
                 />
               </div>
             </div>
 
             <div>
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <label
-                  htmlFor="password"
-                  className="text-xs font-semibold text-[#aab1a1]"
-                >
+              <div className="mb-1.5 flex items-center justify-between gap-3">
+                <label htmlFor="password" className="text-xs font-semibold text-[#0A0E1A]">
                   Password
                 </label>
-                <span className="text-[10px] font-mono text-[#788874]">
-                  Backend auth required
+                <span className="text-[11px] font-mono text-[#5A6478]">
+                  Encrypted session
                 </span>
               </div>
 
               <div className="relative">
                 <LockKeyhole
                   size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788874]"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
                 />
                 <input
                   id="password"
@@ -202,14 +180,14 @@ const Login = () => {
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="Enter your password"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 py-3.5 pl-11 pr-12 text-sm text-white outline-none transition placeholder:text-[#5a6b56] focus:border-[#c5ff55] focus:ring-2 focus:ring-[#c5ff55]/20"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] py-3 pl-11 pr-12 text-sm text-[#0A0E1A] outline-none transition placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:ring-2 focus:ring-[#E5322D]/20"
                 />
 
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#788874] hover:text-[#c5ff55]"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5A6478] hover:text-[#E5322D]"
                 >
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
@@ -217,7 +195,7 @@ const Login = () => {
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
+              <div className="flex items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]">
                 <AlertCircle size={16} className="shrink-0" />
                 <span>{error}</span>
               </div>
@@ -226,7 +204,7 @@ const Login = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c5ff55] px-5 py-3.5 text-sm font-black uppercase tracking-wider text-[#14170f] shadow-md shadow-[#c5ff55]/20 transition hover:bg-[#d5ff83] disabled:opacity-70 disabled:cursor-not-allowed"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#D32F2F] disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <>
@@ -242,24 +220,24 @@ const Login = () => {
           </form>
 
           <div className="my-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-white/10" />
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[#788874]">
-              Get started
+            <div className="h-px flex-1 bg-[#E5E7EB]" />
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#5A6478]">
+              Or explore
             </span>
-            <div className="h-px flex-1 bg-white/10" />
+            <div className="h-px flex-1 bg-[#E5E7EB]" />
           </div>
 
           <Link
             to="/register"
-            className="flex w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-5 py-3.5 text-sm font-bold text-white transition hover:bg-white/10 hover:border-white/25"
+            className="flex w-full items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] py-2.5 text-xs font-semibold text-[#0A0E1A] transition hover:border-[#CBD5E1] hover:bg-white"
           >
-            Create a new account
+            Create a free Knight account
           </Link>
         </motion.div>
 
-        <footer className="flex flex-wrap justify-between gap-2 text-[10px] font-mono text-[#788874]">
+        <footer className="flex flex-wrap justify-between gap-2 text-xs text-[#5A6478]">
           <span>© Knightzone</span>
-          <Link to="/" className="hover:text-[#c5ff55]">
+          <Link to="/" className="hover:text-[#E5322D]">
             Back to home
           </Link>
         </footer>

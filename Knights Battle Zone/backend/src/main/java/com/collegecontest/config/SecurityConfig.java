@@ -1,9 +1,11 @@
 package com.collegecontest.config;
 
 import com.collegecontest.exception.ErrorResponse;
+import com.collegecontest.service.SystemConfigService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -50,6 +52,9 @@ public class SecurityConfig {
 
     @Autowired
     private CorsOriginProperties corsOriginProperties;
+
+    @Autowired
+    private ObjectProvider<SystemConfigService> systemConfigServiceProvider;
 
     @Value("${app.security.require-https:false}")
     private boolean requireHttps;
@@ -122,12 +127,19 @@ public class SecurityConfig {
                                 "/auth/reset-password",
                                 "/health",
                                 "/actuator/health",
+                                "/system/public-config",
                                 "/error",
                                 "/ws/**",
-                                "/chat",
-                                "/chat/**",
                                 "/resume/parse")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/contests/*/violations",
+                                "/proctoring/**")
+                        .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET,
+                                "/contests/*/tab-switch-count",
+                                "/contests/*/shadow-rankings/users/**")
+                        .authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/problems/**",
                                 "/contests",
@@ -142,8 +154,7 @@ public class SecurityConfig {
                                 "/badges/**",
                                 "/clubs",
                                 "/clubs/**",
-                                "/certificates/verify/**",
-                                "/verify-cert/**")
+                                "/certificates/verify/**")
                         .permitAll()
                         .requestMatchers(
                                 "/v3/api-docs/**",
@@ -157,6 +168,11 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+
+        SystemConfigService systemConfigService = systemConfigServiceProvider.getIfAvailable();
+        if (systemConfigService != null) {
+            http.addFilterAfter(new MaintenanceModeFilter(systemConfigService), JwtAuthenticationFilter.class);
+        }
 
         if (env.acceptsProfiles(Profiles.of("prod")) && requireHttps) {
             http.requiresChannel(channel -> channel.anyRequest().requiresSecure())
