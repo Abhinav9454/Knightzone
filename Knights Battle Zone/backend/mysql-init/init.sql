@@ -1,12 +1,9 @@
--- Initialize database and user for the contest platform
+-- Initialize extra databases when bootstrapping a fresh MySQL container.
+-- Primary database (MYSQL_DATABASE) and user (MYSQL_USER) are created automatically by the MySQL entrypoint.
 CREATE DATABASE IF NOT EXISTS `Unified_database` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE IF NOT EXISTS `judgedb` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
--- unified_code_db is created by MYSQL_USER/MYSQL_PASSWORD in docker-compose.
-GRANT ALL PRIVILEGES ON `Unified_database`.* TO 'unified_code_db'@'%';
-GRANT ALL PRIVILEGES ON `judgedb`.* TO 'unified_code_db'@'%';
-FLUSH PRIVILEGES;
 
--- Placement module scaffold tables
+-- Optional scaffold tables for Unified_database; Flyway V1..V8 manages the active MYSQL_DATABASE schema.
 USE `Unified_database`;
 
 CREATE TABLE IF NOT EXISTS placement_students (
