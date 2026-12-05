@@ -18,8 +18,12 @@ import {
   Square,
   MessageSquare,
   Trophy,
+  Trash2,
+  VolumeX,
 } from "lucide-react";
 import { clubsApi } from "../services/api";
+import { toLocalDateTimeIso } from "../utils/dateUtils";
+import { wsClient } from "../services/wsClient";
 import { useAuth } from "../context/AuthContext";
 
 export default function ClubDetails() {
@@ -50,6 +54,17 @@ export default function ClubDetails() {
   const [chatInput, setChatInput] = useState("");
   const [sendingMsg, setSendingMsg] = useState(false);
   const chatScrollRef = useRef(null);
+
+  // Guild Typing & Coding Challenges
+  const [challenges, setChallenges] = useState([]);
+  const [newChallengeTitle, setNewChallengeTitle] = useState("");
+  const [newChallengeDesc, setNewChallengeDesc] = useState("");
+  const [newChallengeFreq, setNewChallengeFreq] = useState("WEEKLY");
+  const [creatingChallenge, setCreatingChallenge] = useState(false);
+  const [attemptWpm, setAttemptWpm] = useState(65);
+  const [attemptAccuracy, setAttemptAccuracy] = useState(96);
+  const [submittingAttemptId, setSubmittingAttemptId] = useState(null);
+  const [challengeFeedback, setChallengeFeedback] = useState("");
 
   const loadClubData = useCallback(async () => {
     try {
@@ -95,18 +110,21 @@ export default function ClubDetails() {
 
       // Load sub-resources
       try {
-        const [postsRes, rankingsRes, msgsRes] = await Promise.all([
+        const [postsRes, rankingsRes, msgsRes, challengesRes] = await Promise.all([
           clubsApi.getPosts(id),
           clubsApi.getRankings(id),
           clubsApi.getMessages(id),
+          clubsApi.getChallenges(id).catch(() => []),
         ]);
         setPosts(Array.isArray(postsRes) ? postsRes : []);
         setRankings(Array.isArray(rankingsRes) ? rankingsRes : []);
         setMessages(Array.isArray(msgsRes) ? msgsRes : []);
+        setChallenges(Array.isArray(challengesRes) ? challengesRes : []);
       } catch {
         setPosts([]);
         setRankings([]);
         setMessages([]);
+        setChallenges([]);
       }
     } catch (err) {
       console.error("Failed to load club details:", err);
@@ -122,6 +140,28 @@ export default function ClubDetails() {
     }, 0);
     return () => clearTimeout(t);
   }, [loadClubData]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !id) return;
+    const unsubChat = wsClient.subscribe(`/topic/clubs/${id}/chat`, (incoming) => {
+      if (!incoming || !incoming.id) return;
+      setMessages((prev) =>
+        prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+      );
+    });
+    const unsubUpdates = wsClient.subscribe(`/topic/clubs/${id}/updates`, () => {
+      Promise.all([clubsApi.getPosts(id), clubsApi.getRankings(id)])
+        .then(([postsRes, rankingsRes]) => {
+          if (Array.isArray(postsRes)) setPosts(postsRes);
+          if (Array.isArray(rankingsRes)) setRankings(rankingsRes);
+        })
+        .catch(() => null);
+    });
+    return () => {
+      unsubChat();
+      unsubUpdates();
+    };
+  }, [id, isAuthenticated]);
 
   useEffect(() => {
     if (activeTab === "chat" && chatScrollRef.current) {
@@ -148,6 +188,62 @@ export default function ClubDetails() {
       }
       return updated;
     });
+  };
+
+  const handleCreateChallenge = async (e) => {
+    e.preventDefault();
+    if (!newChallengeTitle.trim()) return;
+    if (!isAuthenticated) {
+      navigate("/login", { state: { from: `/clubs/${id}` } });
+      return;
+    }
+    try {
+      setCreatingChallenge(true);
+      setActionError("");
+      setChallengeFeedback("");
+      const now = Date.now();
+      const durationMs = newChallengeFreq === "MONTHLY" ? 30 * 86400000 : 7 * 86400000;
+      const created = await clubsApi.createChallenge(id, {
+        title: newChallengeTitle.trim(),
+        description: newChallengeDesc.trim(),
+        frequency: newChallengeFreq,
+        startsAt: toLocalDateTimeIso(now),
+        endsAt: toLocalDateTimeIso(now + durationMs),
+      });
+      setChallenges((prev) => (created ? [created, ...prev] : prev));
+      setNewChallengeTitle("");
+      setNewChallengeDesc("");
+      setChallengeFeedback("Club challenge created and published to guild members!");
+    } catch (err) {
+      setActionError(err?.response?.data?.message || "Failed to create guild challenge.");
+    } finally {
+      setCreatingChallenge(false);
+    }
+  };
+
+  const handleSubmitAttempt = async (challengeId) => {
+    if (!isAuthenticated) {
+      navigate("/login", { state: { from: `/clubs/${id}` } });
+      return;
+    }
+    try {
+      setSubmittingAttemptId(challengeId);
+      setActionError("");
+      setChallengeFeedback("");
+      const updatedRank = await clubsApi.submitChallengeAttempt(id, challengeId, {
+        wpm: Number(attemptWpm),
+        accuracy: Number(attemptAccuracy),
+      });
+      setChallengeFeedback(
+        `Attempt recorded! Updated club rank: #${updatedRank?.rank ?? "—"} (${updatedRank?.problemsSolved ?? 0} sprints).`
+      );
+      const refreshed = await clubsApi.getRankings(id).catch(() => null);
+      if (Array.isArray(refreshed)) setRankings(refreshed);
+    } catch (err) {
+      setActionError(err?.response?.data?.message || "Could not submit challenge attempt.");
+    } finally {
+      setSubmittingAttemptId(null);
+    }
   };
 
   const handleToggleJoin = async () => {
@@ -232,23 +328,60 @@ export default function ClubDetails() {
       setSendingMsg(true);
       setActionError("");
       const saved = await clubsApi.createMessage(id, {
-        content: chatInput.trim(),
+        message: chatInput.trim(),
       });
       const newMsg = saved && saved.id
         ? saved
         : {
             id: Date.now(),
+            senderId: user?.id,
             senderName: user?.name || "Knight Member",
+            message: chatInput.trim(),
             content: chatInput.trim(),
             sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           };
 
-      setMessages((prev) => [...prev, newMsg]);
+      setMessages((prev) =>
+        newMsg?.id && prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
+      );
       setChatInput("");
     } catch (msgErr) {
       setActionError(msgErr?.response?.data?.message || "Failed to send message.");
     } finally {
       setSendingMsg(false);
+    }
+  };
+
+  const canModerate = club?.myRole === "OWNER" || club?.myRole === "MODERATOR";
+
+  const handleDeletePost = async (postId) => {
+    try {
+      setActionError("");
+      await clubsApi.deletePost(id, postId);
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+    } catch (err) {
+      setActionError(err?.response?.data?.message || "Failed to delete post.");
+    }
+  };
+
+  const handleDeleteMessage = async (messageId) => {
+    try {
+      setActionError("");
+      await clubsApi.deleteMessage(id, messageId);
+      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    } catch (err) {
+      setActionError(err?.response?.data?.message || "Failed to delete message.");
+    }
+  };
+
+  const handleMuteMember = async (memberUserId, memberLabel) => {
+    if (!memberUserId) return;
+    try {
+      setActionError("");
+      await clubsApi.muteMember(id, memberUserId, 60);
+      setChallengeFeedback(`Muted ${memberLabel || `Knight #${memberUserId}`} for 60 minutes.`);
+    } catch (err) {
+      setActionError(err?.response?.data?.message || "Failed to mute member.");
     }
   };
 
@@ -371,6 +504,7 @@ export default function ClubDetails() {
           <div className="mt-6 flex flex-wrap items-center gap-1.5 bg-[#F8FAFC] border border-[#E5E7EB] p-1 rounded-xl w-fit">
             {[
               { id: "roadmap", label: "Curriculum & Challenge", icon: Compass },
+              { id: "challenges", label: `Guild Challenges (${challenges.length})`, icon: Target },
               { id: "discussions", label: `Peer Doubts (${posts.length})`, icon: MessageSquare },
               { id: "chat", label: `Squad Stream (${messages.length})`, icon: Zap },
               { id: "resources", label: `Resources (${Array.isArray(club?.resources) ? club.resources.length : 0})`, icon: FileText },
@@ -592,9 +726,37 @@ export default function ClubDetails() {
                       </span>
                     </div>
 
-                    <span className="text-[11px] font-mono text-[#5A6478]">
-                      {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : "Recently"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono text-[#5A6478]">
+                        {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : "Recently"}
+                      </span>
+                      {isAuthenticated &&
+                        canModerate &&
+                        post.authorId &&
+                        Number(post.authorId) !== Number(user?.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleMuteMember(post.authorId, post.authorName)}
+                            title="Mute member for 60m"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-[#B45309] hover:bg-amber-100 transition"
+                          >
+                            <VolumeX size={11} />
+                            Mute
+                          </button>
+                        )}
+                      {isAuthenticated &&
+                        (canModerate || (post.authorId && Number(post.authorId) === Number(user?.id))) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePost(post.id)}
+                            title="Delete post"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
+                          >
+                            <Trash2 size={11} />
+                            Delete
+                          </button>
+                        )}
+                    </div>
                   </div>
 
                   <h4 className="font-heading text-base font-bold text-[#0A0E1A]">{post.title}</h4>
@@ -626,10 +788,36 @@ export default function ClubDetails() {
                 <div key={msg.id} className="flex flex-col">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-xs font-bold text-[#E5322D]">{msg.senderName}</span>
-                    <span className="text-[10px] font-mono text-[#5A6478]">{msg.sentAt}</span>
+                    <span className="text-[10px] font-mono text-[#5A6478]">
+                      {msg.sentAt || (msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "")}
+                    </span>
+                    {isAuthenticated &&
+                      canModerate &&
+                      msg.senderId &&
+                      Number(msg.senderId) !== Number(user?.id) && (
+                        <button
+                          type="button"
+                          onClick={() => handleMuteMember(msg.senderId, msg.senderName)}
+                          title="Mute member 60m"
+                          className="text-[10px] font-semibold text-[#B45309] hover:underline inline-flex items-center gap-0.5"
+                        >
+                          <VolumeX size={10} /> Mute
+                        </button>
+                      )}
+                    {isAuthenticated &&
+                      (canModerate || (msg.senderId && Number(msg.senderId) === Number(user?.id))) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(msg.id)}
+                          title="Delete message"
+                          className="text-[10px] font-semibold text-[#B91C1C] hover:underline inline-flex items-center gap-0.5"
+                        >
+                          <Trash2 size={10} /> Delete
+                        </button>
+                      )}
                   </div>
                   <div className="inline-block max-w-lg rounded-2xl border border-[#E5E7EB] bg-white p-3 text-xs text-[#0A0E1A] shadow-2xs leading-relaxed">
-                    {msg.content}
+                    {msg.content || msg.message}
                   </div>
                 </div>
               ))}
@@ -731,6 +919,121 @@ export default function ClubDetails() {
           </div>
         )}
 
+        {activeTab === "challenges" && (
+          <div className="space-y-6">
+            {challengeFeedback && (
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-xs font-semibold text-[#065F46]">
+                {challengeFeedback}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
+              <h3 className="font-heading text-base font-bold text-[#0A0E1A] mb-3">
+                Launch a Squad Sprint Challenge
+              </h3>
+              <form onSubmit={handleCreateChallenge} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                <input
+                  type="text"
+                  required
+                  value={newChallengeTitle}
+                  onChange={(e) => setNewChallengeTitle(e.target.value)}
+                  placeholder="Challenge title (e.g. DP Speed Drill)"
+                  className="md:col-span-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+                />
+                <select
+                  value={newChallengeFreq}
+                  onChange={(e) => setNewChallengeFreq(e.target.value)}
+                  className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 text-[#0A0E1A] focus:border-[#E5322D] focus:outline-none"
+                >
+                  <option value="WEEKLY">Weekly Challenge</option>
+                  <option value="MONTHLY">Monthly Challenge</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={creatingChallenge}
+                  className="rounded-xl bg-[#E5322D] px-4 py-2.5 font-semibold text-white hover:bg-[#D32F2F] disabled:opacity-50 transition"
+                >
+                  {creatingChallenge ? "Creating..." : "Create Challenge"}
+                </button>
+                <input
+                  type="text"
+                  value={newChallengeDesc}
+                  onChange={(e) => setNewChallengeDesc(e.target.value)}
+                  placeholder="Optional instructions or focus topics..."
+                  className="md:col-span-4 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+                />
+              </form>
+            </div>
+
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+                  Active Squad Challenges ({challenges.length})
+                </h3>
+                <div className="flex items-center gap-2 text-xs">
+                  <label className="text-[#5A6478]">
+                    WPM:
+                    <input
+                      type="number"
+                      min={1}
+                      max={400}
+                      value={attemptWpm}
+                      onChange={(e) => setAttemptWpm(e.target.value)}
+                      className="ml-1.5 w-16 rounded-lg border border-[#E5E7EB] px-2 py-1 font-mono text-[#0A0E1A]"
+                    />
+                  </label>
+                  <label className="text-[#5A6478]">
+                    Accuracy %:
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={attemptAccuracy}
+                      onChange={(e) => setAttemptAccuracy(e.target.value)}
+                      className="ml-1.5 w-16 rounded-lg border border-[#E5E7EB] px-2 py-1 font-mono text-[#0A0E1A]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {challenges.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[#5A6478]">
+                  No club challenges created yet. Start one above for your squad.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {challenges.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-[#0A0E1A]">{ch.title}</span>
+                          <span className="rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-mono font-semibold text-[#5A6478]">
+                            {ch.frequency} · {ch.status}
+                          </span>
+                        </div>
+                        {ch.description && (
+                          <p className="mt-1 text-xs text-[#5A6478]">{ch.description}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submittingAttemptId === ch.id}
+                        onClick={() => handleSubmitAttempt(ch.id)}
+                        className="shrink-0 rounded-xl bg-[#0A0E1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E5322D] disabled:opacity-50 transition"
+                      >
+                        {submittingAttemptId === ch.id ? "Submitting..." : "Log Attempt"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === "rankings" && (
           <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
             <h3 className="font-heading text-base font-bold text-[#0A0E1A] mb-4">
@@ -746,6 +1049,7 @@ export default function ClubDetails() {
                     <th className="pb-3 font-bold text-center">Contest Rating</th>
                     <th className="pb-3 font-bold text-center">Streak</th>
                     <th className="pb-3 font-bold text-right">Problems Solved</th>
+                    {canModerate && <th className="pb-3 font-bold text-right">Moderation</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -753,10 +1057,10 @@ export default function ClubDetails() {
                     <tr key={r.userId || i} className="hover:bg-[#F8FAFC] transition">
                       <td className="py-3.5 font-mono font-bold text-[#E5322D]">#{r.rank || i + 1}</td>
                       <td className="py-3.5 font-semibold text-[#0A0E1A]">
-                        {r.username || `Knight_${r.userId}`}
+                        {r.userName || r.username || `Knight_${r.userId}`}
                       </td>
                       <td className="py-3.5 text-center font-mono font-bold text-[#059669]">
-                        {r.rating || 1200}
+                        {r.rating ?? Math.round(r.totalPoints || 0)}
                       </td>
                       <td className="py-3.5 text-center font-mono font-bold text-[#D97706]">
                         {r.streak ?? 0}d
@@ -764,6 +1068,22 @@ export default function ClubDetails() {
                       <td className="py-3.5 text-right font-mono font-bold text-[#0A0E1A]">
                         {r.problemsSolved || 0}
                       </td>
+                      {canModerate && (
+                        <td className="py-3.5 text-right">
+                          {r.userId && Number(r.userId) !== Number(user?.id) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleMuteMember(r.userId, r.userName || r.username)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-[#B45309] hover:bg-amber-100 transition"
+                            >
+                              <VolumeX size={11} />
+                              Mute 60m
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[#94A3B8]">—</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

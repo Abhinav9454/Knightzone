@@ -11,26 +11,37 @@ import { interCollegeApi } from "../services/api";
 
 export default function InterCollege() {
   const [colleges, setColleges] = useState([]);
+  const [registeredColleges, setRegisteredColleges] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedDivision, setSelectedDivision] = useState("All");
 
   useEffect(() => {
     interCollegeApi
+      .getColleges()
+      .then((list) => {
+        if (Array.isArray(list)) setRegisteredColleges(list);
+      })
+      .catch(() => null);
+
+    interCollegeApi
       .getCurrentRankings()
       .then((data) => {
         if (Array.isArray(data)) {
-          const mapped = data.map((d, idx) => ({
-            rank: d.rank || idx + 1,
-            name: d.collegeName || d.name || `University #${idx + 1}`,
-            shortName: (d.collegeName || d.name || "UNI").slice(0, 5).toUpperCase(),
-            location: d.location || "Campus Division",
-            points: Math.round(d.totalScore ?? d.points ?? 0),
-            activeCoders: d.activeCoders ?? d.participants ?? 0,
-            solvedProblems: d.solvedProblems ?? 0,
-            winRate: d.winRate || "—",
-            tier: d.tier || (idx < 3 ? "Diamond Division" : idx < 6 ? "Platinum Division" : "Gold Division"),
-            badge: d.badge || (idx === 0 ? "Champion" : idx === 1 ? "Runner Up" : "Contender"),
-          }));
+          const mapped = data.map((d, idx) => {
+            const collegeName = d.college || d.collegeName || d.name || `University #${idx + 1}`;
+            return {
+              rank: d.rank || idx + 1,
+              name: collegeName,
+              shortName: collegeName.slice(0, 5).toUpperCase(),
+              location: d.location || "Campus Division",
+              points: Math.round(d.totalPoints ?? d.totalScore ?? d.points ?? 0),
+              activeCoders: d.memberCount ?? d.activeCoders ?? d.participants ?? 0,
+              solvedProblems: d.solvedProblems ?? 0,
+              winRate: d.winRate || (d.contestsWon != null ? `${d.contestsWon} wins` : "—"),
+              tier: d.tier || (idx < 3 ? "Diamond Division" : idx < 6 ? "Platinum Division" : "Gold Division"),
+              badge: d.badge || (idx === 0 ? "Champion" : idx === 1 ? "Runner Up" : "Contender"),
+            };
+          });
           setColleges(mapped);
         }
       })
@@ -51,6 +62,23 @@ export default function InterCollege() {
     <main className="min-h-screen bg-[#F4F5F8] px-4 py-8 text-[#0A0E1A] sm:px-8">
       <div className="mx-auto max-w-6xl">
         {/* Header */}
+        {registeredColleges.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3 text-xs">
+            <span className="font-mono font-bold uppercase text-[10px] tracking-wider text-[#5A6478] mr-1">
+              Registered Campuses ({registeredColleges.length}):
+            </span>
+            {registeredColleges.slice(0, 10).map((col) => (
+              <button
+                key={col.id || col.name}
+                type="button"
+                onClick={() => setSearch(col.name || "")}
+                className="rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-semibold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
+              >
+                {col.name}
+              </button>
+            ))}
+          </div>
+        )}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-[#E5E7EB] pb-6">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-purple-200 bg-purple-50 text-[#8E44AD]">

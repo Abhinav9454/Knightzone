@@ -27,13 +27,17 @@ import {
   bookmarksApi,
   discussionsApi,
   customJudgeApi,
+  hintsApi,
+  votesApi,
+  adaptiveApi,
 } from "../services/api";
+import { wsClient } from "../services/wsClient";
 import { useAuth } from "../context/AuthContext";
 
 export default function ProblemDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [problem, setProblem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState("JavaScript");
@@ -63,11 +67,16 @@ export default function ProblemDetails() {
   const [discTags, setDiscTags] = useState("");
   const [isSubmittingDisc, setIsSubmittingDisc] = useState(false);
 
-  // AI Hints and Submissions History
+  // AI Hints, Progressive DB Hints, and Submissions History
   const [aiHint, setAiHint] = useState("");
   const [loadingHint, setLoadingHint] = useState(false);
   const [aiQuota, setAiQuota] = useState(null);
+  const [progressiveHints, setProgressiveHints] = useState([]);
+  const [userHintsHistory, setUserHintsHistory] = useState([]);
+  const [netVotes, setNetVotes] = useState(0);
+  const [voteSubmitting, setVoteSubmitting] = useState(false);
   const [submissionsList, setSubmissionsList] = useState([]);
+  const authUserId = user?.id;
 
   useEffect(() => {
     let isMounted = true;
@@ -135,6 +144,23 @@ export default function ProblemDetails() {
         })
         .catch(() => null);
 
+      // Load progressive DB hints unlocked for this problem
+      hintsApi
+        .getForProblem(id)
+        .then((hintRows) => {
+          if (isMounted && Array.isArray(hintRows)) setProgressiveHints(hintRows);
+        })
+        .catch(() => null);
+
+      if (authUserId) {
+        hintsApi
+          .getForUser(authUserId)
+          .then((allHints) => {
+            if (isMounted && Array.isArray(allHints)) setUserHintsHistory(allHints);
+          })
+          .catch(() => null);
+      }
+
       // Fetch past submissions for this problem from backend
       submissionsApi
         .getByProblem(id)
@@ -155,6 +181,14 @@ export default function ProblemDetails() {
         .catch(() => null);
     }
 
+    // Load net problem votes
+    votesApi
+      .getNet("PROBLEM", id)
+      .then((count) => {
+        if (isMounted && typeof count === "number") setNetVotes(count);
+      })
+      .catch(() => null);
+
     // Load discussions for this problem
     discussionsApi
       .getByProblem(id)
@@ -168,7 +202,61 @@ export default function ProblemDetails() {
     return () => {
       isMounted = false;
     };
-  }, [id, isAuthenticated]);
+  }, [id, isAuthenticated, authUserId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !authUserId) return;
+    const unsubscribe = wsClient.subscribe(`/topic/submissions/user/${authUserId}`, (payload) => {
+      if (!payload || payload.type !== "SUBMISSION_STATUS_UPDATE") return;
+      if (payload.problemId && String(payload.problemId) !== String(id)) return;
+      const verdict = payload.status || "Updated";
+      setConsoleMessage((prev) =>
+        prev.includes("[Evaluation]") || prev.includes("Submitting")
+          ? `[Live Judge Update] Status: ${verdict}\nSubmission #${payload.submissionId || "—"}`
+          : prev
+      );
+      setSubmissionsList((prev) => {
+        const idx = prev.findIndex((s) => s.id === payload.submissionId);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...next[idx], status: verdict };
+          return next;
+        }
+        return [
+          {
+            id: payload.submissionId || Date.now(),
+            type: "SUBMIT",
+            status: verdict,
+            language,
+            timeMs: null,
+            timestamp: payload.submittedAt
+              ? new Date(payload.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : new Date().toLocaleTimeString(),
+            output: `Real-time verdict: ${verdict}`,
+          },
+          ...prev,
+        ];
+      });
+    });
+    return () => unsubscribe();
+  }, [isAuthenticated, authUserId, id, language]);
+
+  const handleVoteProblem = async (value) => {
+    if (!isAuthenticated) {
+      navigate("/login", { state: { from: `/problems/${problem?.id || id}` } });
+      return;
+    }
+    try {
+      setVoteSubmitting(true);
+      await votesApi.vote({ targetType: "PROBLEM", targetId: Number(problem?.id || id), value });
+      const updated = await votesApi.getNet("PROBLEM", Number(problem?.id || id));
+      if (typeof updated === "number") setNetVotes(updated);
+    } catch {
+      // ignore transient vote failure
+    } finally {
+      setVoteSubmitting(false);
+    }
+  };
 
   const handleAskAiHint = async () => {
     if (!isAuthenticated) {
@@ -388,9 +476,14 @@ export default function ProblemDetails() {
       const msg = `[Evaluation] Status: ${res.status || "Accepted"}\nDetails:\n${res.output || "All hidden and public test cases passed."}\nExecution Time: ${res.executionTime || 32} ms`;
       setConsoleMessage(msg);
 
+      if (authUserId) {
+        const solvedFlag = res.status === "Accepted" || res.status === "ACCEPTED";
+        adaptiveApi.updateSkill(authUserId, problem.id, solvedFlag).catch(() => null);
+      }
+
       setSubmissionsList((prev) => [
         {
-          id: Date.now(),
+          id: res.id || Date.now(),
           type: "SUBMIT",
           status: res.status || "Accepted",
           language,
@@ -398,7 +491,7 @@ export default function ProblemDetails() {
           timestamp: new Date().toLocaleTimeString(),
           output: res.output || "Official submission accepted by judge.",
         },
-        ...prev,
+        ...prev.filter((item) => !res.id || item.id !== res.id),
       ]);
     } catch (err) {
       setConsoleMessage(
@@ -458,23 +551,47 @@ export default function ProblemDetails() {
             <p className="mt-1.5 text-sm text-[#5A6478] max-w-3xl">{problem.description}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleBookmark}
-            disabled={bookmarkLoading}
-            className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition shadow-2xs ${
-              isBookmarked
-                ? "border-amber-300 bg-amber-50 text-[#B45309]"
-                : "border-[#E5E7EB] bg-white text-[#5A6478] hover:border-[#E5322D] hover:text-[#0A0E1A]"
-            }`}
-            title={isBookmarked ? "Click to remove bookmark" : "Save this problem for revision"}
-          >
-            <Star
-              size={15}
-              className={isBookmarked ? "fill-[#F59E0B] text-[#F59E0B]" : "text-[#94A3B8]"}
-            />
-            <span>{isBookmarked ? "Bookmarked" : "Bookmark"}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold shadow-2xs gap-1.5">
+              <button
+                type="button"
+                disabled={voteSubmitting}
+                onClick={() => handleVoteProblem(1)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[#5A6478] hover:text-[#059669] hover:bg-[#ECFDF5] transition"
+                title="Upvote problem"
+              >
+                <ThumbsUp size={13} />
+              </button>
+              <span className="font-mono text-xs font-bold text-[#0A0E1A]">{netVotes}</span>
+              <button
+                type="button"
+                disabled={voteSubmitting}
+                onClick={() => handleVoteProblem(-1)}
+                className="px-1.5 py-0.5 rounded-full text-[11px] font-bold text-[#5A6478] hover:text-[#E5322D] hover:bg-[#FEF2F2] transition"
+                title="Downvote problem"
+              >
+                −
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleBookmark}
+              disabled={bookmarkLoading}
+              className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition shadow-2xs ${
+                isBookmarked
+                  ? "border-amber-300 bg-amber-50 text-[#B45309]"
+                  : "border-[#E5E7EB] bg-white text-[#5A6478] hover:border-[#E5322D] hover:text-[#0A0E1A]"
+              }`}
+              title={isBookmarked ? "Click to remove bookmark" : "Save this problem for revision"}
+            >
+              <Star
+                size={15}
+                className={isBookmarked ? "fill-[#F59E0B] text-[#F59E0B]" : "text-[#94A3B8]"}
+              />
+              <span>{isBookmarked ? "Bookmarked" : "Bookmark"}</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid min-h-[640px] grid-cols-1 gap-5 xl:grid-cols-2">
@@ -551,6 +668,45 @@ export default function ProblemDetails() {
 
               {activeTab === "Hints" && (
                 <div className="space-y-5">
+                  {progressiveHints.length > 0 && (
+                    <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-3">
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-[#0A0E1A]">
+                        Unlocked Progressive Hints ({progressiveHints.length})
+                      </h4>
+                      <div className="space-y-2">
+                        {progressiveHints.map((h, idx) => (
+                          <div
+                            key={h.id || idx}
+                            className="rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs leading-relaxed text-[#0A0E1A]"
+                          >
+                            <span className="font-mono font-bold text-[#E5322D] mr-2">
+                              Hint #{h.unlockOrder ?? idx + 1}:
+                            </span>
+                            {h.hintText}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {userHintsHistory.length > 0 && (
+                    <div className="rounded-xl border border-[#E5E7EB] bg-white p-4 space-y-2.5">
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-[#5A6478]">
+                        Your Recent Unlocked Hints ({userHintsHistory.length})
+                      </h4>
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {userHintsHistory.slice(0, 6).map((h, idx) => (
+                          <div key={`uh-${h.id || idx}`} className="text-xs text-[#0A0E1A] border-b border-gray-100 pb-1.5">
+                            <span className="font-mono font-bold text-[#5A6478] mr-1.5">
+                              P#{h.problemId}:
+                            </span>
+                            {h.hintText}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-bold text-[#B45309] text-sm">
@@ -666,6 +822,24 @@ export default function ProblemDetails() {
 
               {activeTab === "Editorial" && (
                 <div className="space-y-5">
+                  {userHintsHistory.length > 0 && (
+                    <div className="rounded-xl border border-[#E5E7EB] bg-white p-4 space-y-2.5">
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-[#5A6478]">
+                        Your Recent Unlocked Hints ({userHintsHistory.length})
+                      </h4>
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {userHintsHistory.slice(0, 6).map((h, idx) => (
+                          <div key={`uh-${h.id || idx}`} className="text-xs text-[#0A0E1A] border-b border-gray-100 pb-1.5">
+                            <span className="font-mono font-bold text-[#5A6478] mr-1.5">
+                              P#{h.problemId}:
+                            </span>
+                            {h.hintText}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <div className="flex items-center gap-2 font-bold text-amber-900 text-sm">
                       <Sparkles size={16} className="text-amber-600" />

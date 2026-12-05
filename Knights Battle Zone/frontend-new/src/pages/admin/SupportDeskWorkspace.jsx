@@ -7,6 +7,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { liveChatApi } from "../../services/api";
+import { wsClient } from "../../services/wsClient";
 
 export default function SupportDeskWorkspace({
   supportQueue = [],
@@ -39,18 +40,37 @@ export default function SupportDeskWorkspace({
     }
   };
 
-  // Auto poll messages if ticket selected
+  // Subscribe to real-time queue updates via STOMP
+  useEffect(() => {
+    const unsubscribeQueue = wsClient.subscribe("/topic/live-chat/queue", () => {
+      onRefresh();
+    });
+    return () => unsubscribeQueue();
+  }, [onRefresh]);
+
+  // Subscribe to selected ticket messages via STOMP (backup poll only when socket disconnected)
   useEffect(() => {
     if (!selectedTicket || selectedTicket.status === "CLOSED") return;
+    const ticketId = selectedTicket.id;
+    const unsubscribeTicket = wsClient.subscribe(`/topic/live-chat/${ticketId}`, (incoming) => {
+      if (!incoming || !incoming.id) return;
+      setTicketMessages((prev) =>
+        prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+      );
+    });
     const interval = setInterval(async () => {
+      if (wsClient.isConnected()) return;
       try {
-        const msgs = await liveChatApi.getMessages(selectedTicket.id);
+        const msgs = await liveChatApi.getMessages(ticketId);
         if (Array.isArray(msgs)) {
           setTicketMessages(msgs);
         }
       } catch {}
-    }, 4000);
-    return () => clearInterval(interval);
+    }, 12000);
+    return () => {
+      unsubscribeTicket();
+      clearInterval(interval);
+    };
   }, [selectedTicket]);
 
   const handleAssignToMe = async (ticketId) => {
@@ -79,7 +99,9 @@ export default function SupportDeskWorkspace({
         message: adminReplyText.trim(),
         messageType: "TEXT",
       });
-      setTicketMessages((prev) => [...prev, sent]);
+      setTicketMessages((prev) =>
+        sent?.id && prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]
+      );
       setAdminReplyText("");
       showNotification("Staff reply dispatched to user!");
     } catch (err) {

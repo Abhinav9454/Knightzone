@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { mockInterviewApi, profileApi, customJudgeApi } from "../services/api";
+import { toLocalDateTimeIso } from "../utils/dateUtils";
 
 const ROLES = [
   "Full Stack Engineer",
@@ -146,6 +147,8 @@ export default function MockInterviews() {
 
   // AI Interview Session State & Voice Persona Studio
   const [sessionActive, setSessionActive] = useState(false);
+  const [activeAiInterview, setActiveAiInterview] = useState(null);
+  const [aiSessionQuestions, setAiSessionQuestions] = useState(null);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [userAnswer, setUserAnswer] = useState("");
   const [isRecording, setIsRecording] = useState(false);
@@ -162,9 +165,16 @@ export default function MockInterviews() {
   const [evaluating, setEvaluating] = useState(false);
   const [feedbackResult, setFeedbackResult] = useState(null);
 
-  // History & Questions State
+  // History, Mastery, Analytics & Scheduling State
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [masteryProgress, setMasteryProgress] = useState(null);
+  const [userAnalytics, setUserAnalytics] = useState(null);
+  const [recordingMastery, setRecordingMastery] = useState(false);
+  const [masterySyncMsg, setMasterySyncMsg] = useState("");
+  const [scheduleDateTime, setScheduleDateTime] = useState("");
+  const [schedulingSession, setSchedulingSession] = useState(false);
+  const [scheduleNotice, setScheduleNotice] = useState("");
   const [questions, setQuestions] = useState([]);
   const [loadingQuestions, setLoadingQuestions] = useState(true);
   const [voiceNotice, setVoiceNotice] = useState("");
@@ -410,26 +420,89 @@ export default function MockInterviews() {
     return () => clearInterval(roomTimerRef.current);
   }, [inRoom]);
 
+  const userId = user?.id;
+
+  const loadSessionsAndAnalytics = useCallback(() => {
+    if (!isAuthenticated) return;
+    setLoadingSessions(true);
+    mockInterviewApi
+      .getInterviews()
+      .then((data) => {
+        setSessions(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        setSessions([]);
+      })
+      .finally(() => setLoadingSessions(false));
+
+    mockInterviewApi
+      .getMasteryProgress()
+      .then((prog) => setMasteryProgress(prog || null))
+      .catch(() => null);
+
+    if (userId) {
+      mockInterviewApi
+        .getUserAnalytics(userId)
+        .then((ana) => setUserAnalytics(ana || null))
+        .catch(() => null);
+    }
+
+    const sessionParam = new URLSearchParams(window.location.search).get("sessionId");
+    if (sessionParam) {
+      mockInterviewApi
+        .getSession(sessionParam)
+        .then((sess) => {
+          if (sess?.id) {
+            setActiveAiInterview(sess);
+          }
+        })
+        .catch(() => null);
+    }
+  }, [isAuthenticated, userId]);
+
   // Load sessions strictly from API
   useEffect(() => {
     if (isAuthenticated) {
       const t = setTimeout(() => {
-        setLoadingSessions(true);
-        mockInterviewApi
-          .getInterviews()
-          .then((data) => {
-            setSessions(Array.isArray(data) ? data : []);
-          })
-          .catch(() => {
-            setSessions([]);
-          })
-          .finally(() => setLoadingSessions(false));
+        loadSessionsAndAnalytics();
       }, 0);
       return () => clearTimeout(t);
     }
     const t = setTimeout(() => setSessions([]), 0);
     return () => clearTimeout(t);
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadSessionsAndAnalytics]);
+
+  const handleScheduleInterview = async (e) => {
+    e.preventDefault();
+    if (!isAuthenticated || !scheduleDateTime) return;
+    try {
+      setSchedulingSession(true);
+      setScheduleNotice("");
+      await mockInterviewApi.schedule({
+        interviewType: selectedRole,
+        difficulty,
+        durationMinutes: 45,
+        scheduledTime: toLocalDateTimeIso(scheduleDateTime),
+      });
+      setScheduleDateTime("");
+      setScheduleNotice("Mock interview session scheduled!");
+      loadSessionsAndAnalytics();
+    } catch (err) {
+      setScheduleNotice(err?.response?.data?.message || "Failed to schedule interview.");
+    } finally {
+      setSchedulingSession(false);
+    }
+  };
+
+  const handleCancelInterview = async (id) => {
+    try {
+      await mockInterviewApi.cancel(id);
+      setScheduleNotice(`Cancelled interview #${id}.`);
+      loadSessionsAndAnalytics();
+    } catch (err) {
+      setScheduleNotice(err?.response?.data?.message || "Could not cancel interview.");
+    }
+  };
 
   const formatTimer = (sec) => {
     const mins = Math.floor(sec / 60);
@@ -792,18 +865,56 @@ export default function MockInterviews() {
   };
 
   // AI Interview Handlers
-  const startAiQuestionAt = (targetIdx = 0) => {
+  const startAiQuestionAt = async (targetIdx = 0) => {
     if (questions.length === 0) return;
     const boundedIdx = targetIdx >= 0 && targetIdx < questions.length ? targetIdx : 0;
+    const requestedQ = questions[boundedIdx];
+    let sessionInterview = null;
+    let sessionQs = null;
+    try {
+      sessionInterview = await mockInterviewApi.startAi({
+        interviewType: selectedRole,
+        difficulty: requestedQ?.difficulty || "MEDIUM",
+        questionFormat: requestedQ?.questionFormat || "OPEN_ENDED",
+        topics: requestedQ?.category || selectedRole,
+        targetCompany: selectedCompany,
+        durationMinutes: 30,
+        questionCount: Math.min(8, Math.max(1, questions.length)),
+        strictMode: false,
+        negativeMarking: false,
+      });
+      if (sessionInterview?.questions?.length > 0) {
+        sessionQs = sessionInterview.questions.map((item) => ({
+          id: item.questionId,
+          question: item.questionText,
+          questionFormat: item.questionFormat,
+          options: item.options || [],
+          expectedComplexity: item.expectedComplexity || "",
+          category: selectedRole,
+          difficulty: sessionInterview.difficulty || "MEDIUM",
+        }));
+      }
+    } catch (err) {
+      console.warn("Could not start tracked AI interview session:", err);
+    }
+
+    const activePool = sessionQs?.length ? sessionQs : questions;
+    const matchedIdx = requestedQ?.id
+      ? activePool.findIndex((q) => q.id === requestedQ.id)
+      : -1;
+    const finalIdx = matchedIdx >= 0 ? matchedIdx : Math.min(boundedIdx, activePool.length - 1);
+
+    setActiveAiInterview(sessionInterview);
+    setAiSessionQuestions(sessionQs);
     setSessionActive(true);
-    setCurrentQuestionIdx(boundedIdx);
+    setCurrentQuestionIdx(finalIdx);
     setUserAnswer("");
     setElapsedSeconds(0);
     setFeedbackResult(null);
     setTranscriptInterim("");
     stopSpeaking();
     if (autoSpeakQuestion) {
-      const targetQ = questions[boundedIdx];
+      const targetQ = activePool[finalIdx];
       if (targetQ?.question) {
         setTimeout(() => speakQuestion(targetQ.question), 500);
       }
@@ -812,8 +923,9 @@ export default function MockInterviews() {
 
   const handleStartAiInterview = () => startAiQuestionAt(0);
 
+  const activeAiQuestions = aiSessionQuestions?.length ? aiSessionQuestions : questions;
   const currentAiQuestion =
-    questions.length > 0 ? questions[currentQuestionIdx % questions.length] : null;
+    activeAiQuestions.length > 0 ? activeAiQuestions[currentQuestionIdx % activeAiQuestions.length] : null;
 
   const handleSubmitAnswer = async () => {
     if (!currentAiQuestion || !userAnswer.trim()) return;
@@ -827,28 +939,86 @@ export default function MockInterviews() {
 
     setEvaluating(true);
     try {
-      const response = await mockInterviewApi
-        .submitAiAnswer({
-          questionId: currentAiQuestion.id,
-          answer: userAnswer,
-          role: selectedRole,
-          company: selectedCompany,
-        })
-        .catch(() => null);
+      let interviewId = activeAiInterview?.id;
+      let targetQuestionId = currentAiQuestion.id;
+      if (!interviewId) {
+        const created = await mockInterviewApi.startAi({
+          interviewType: selectedRole,
+          difficulty: currentAiQuestion.difficulty || "MEDIUM",
+          questionFormat: currentAiQuestion.questionFormat || "OPEN_ENDED",
+          topics: currentAiQuestion.category || selectedRole,
+          targetCompany: selectedCompany,
+          durationMinutes: 30,
+          questionCount: 5,
+        });
+        setActiveAiInterview(created);
+        interviewId = created?.id;
+        if (created?.questions?.length > 0) {
+          const mapped = created.questions.map((item) => ({
+            id: item.questionId,
+            question: item.questionText,
+            questionFormat: item.questionFormat,
+            options: item.options || [],
+            expectedComplexity: item.expectedComplexity || "",
+            category: selectedRole,
+            difficulty: created.difficulty || "MEDIUM",
+          }));
+          setAiSessionQuestions(mapped);
+          const match = mapped.find((q) => q.id === targetQuestionId);
+          if (!match) {
+            targetQuestionId = mapped[0].id;
+            setCurrentQuestionIdx(0);
+          }
+        }
+      }
 
-      if (response && response.feedback) {
-        setFeedbackResult(response);
-      } else {
+      const response = await mockInterviewApi.submitAiAnswer({
+        interviewId,
+        questionId: targetQuestionId,
+        answer: userAnswer,
+        timeSpent: Math.max(1, elapsedSeconds),
+      });
+
+      if (response) {
+        setActiveAiInterview(response);
+        const attempt = response.questions?.find((q) => q.questionId === targetQuestionId) || response.questions?.[0];
+        const rawScore = attempt?.score ?? response.overallScore ?? 0;
+        const parsedStrengths = response.strengths
+          ? response.strengths.split(/[•;\n]/).map((s) => s.trim()).filter(Boolean)
+          : attempt?.aiFeedback
+          ? [attempt.aiFeedback]
+          : ["Answer submitted and evaluated by AI panel."];
+        const parsedAreas = response.weaknesses
+          ? response.weaknesses.split(/[•;\n]/).map((s) => s.trim()).filter(Boolean)
+          : response.recommendations
+          ? [response.recommendations]
+          : ["Elaborate on edge cases and asymptotic complexity."];
+
         setFeedbackResult({
-          score: 0,
-          communicationScore: 0,
-          technicalScore: 0,
-          verdict: "Evaluation Unavailable",
-          strengths: [],
-          areasToImprove: ["Backend AI evaluator returned an empty response. Please try submitting again."],
+          score: Math.round(rawScore),
+          technicalScore: Math.round(response.technicalScore ?? rawScore),
+          communicationScore: Math.round(response.communicationScore ?? rawScore),
+          verdict:
+            response.status === "COMPLETED"
+              ? "Session Completed & Graded"
+              : attempt?.aiFeedback || "Evaluated by AI Interviewer",
+          strengths: parsedStrengths,
+          areasToImprove: parsedAreas,
           idealKeyPoints: currentAiQuestion.hints || [],
         });
       }
+    } catch (err) {
+      setFeedbackResult({
+        score: 0,
+        technicalScore: 0,
+        communicationScore: 0,
+        verdict: "Evaluation Unavailable",
+        strengths: [],
+        areasToImprove: [
+          err?.response?.data?.message || err?.message || "Backend AI evaluator failed to score this answer.",
+        ],
+        idealKeyPoints: currentAiQuestion.hints || [],
+      });
     } finally {
       setEvaluating(false);
     }
@@ -862,19 +1032,21 @@ export default function MockInterviews() {
     setIsRecording(false);
     setTranscriptInterim("");
 
-    if (currentQuestionIdx < questions.length - 1) {
+    if (currentQuestionIdx < activeAiQuestions.length - 1) {
       const nextIdx = currentQuestionIdx + 1;
       setCurrentQuestionIdx(nextIdx);
       setUserAnswer("");
       setFeedbackResult(null);
       if (autoSpeakQuestion) {
-        const nextQ = questions[nextIdx % questions.length];
+        const nextQ = activeAiQuestions[nextIdx % activeAiQuestions.length];
         if (nextQ?.question) {
           setTimeout(() => speakQuestion(nextQ.question), 400);
         }
       }
     } else {
       setSessionActive(false);
+      setActiveAiInterview(null);
+      setAiSessionQuestions(null);
     }
   };
 
@@ -1291,7 +1463,11 @@ export default function MockInterviews() {
                     </div>
 
                     <button
-                      onClick={() => setSessionActive(false)}
+                      onClick={() => {
+                        setSessionActive(false);
+                        setActiveAiInterview(null);
+                        setAiSessionQuestions(null);
+                      }}
                       className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2] transition"
                     >
                       End Session
@@ -1575,6 +1751,38 @@ export default function MockInterviews() {
                         ))}
                       </div>
                     </div>
+
+                    {activeAiInterview?.id && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#A7F3D0]">
+                        <span className="text-xs text-[#065F46] font-medium">
+                          {masterySyncMsg || `Tracked Session #${activeAiInterview.id}`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={recordingMastery}
+                          onClick={async () => {
+                            try {
+                              setRecordingMastery(true);
+                              const trackId = masteryProgress?.trackId || `track-${selectedRole.toLowerCase()}`;
+                              const updated = await mockInterviewApi.recordMasterySession({
+                                trackId,
+                                interviewId: activeAiInterview.id,
+                                sessionScore: feedbackResult.score,
+                              });
+                              if (updated) setMasteryProgress(updated);
+                              setMasterySyncMsg("Session logged to Mastery Track!");
+                            } catch (err) {
+                              setMasterySyncMsg(err?.response?.data?.message || "Could not sync mastery sprint.");
+                            } finally {
+                              setRecordingMastery(false);
+                            }
+                          }}
+                          className="rounded-xl bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50 transition"
+                        >
+                          {recordingMastery ? "Recording..." : "Save to Mastery Track"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -2503,21 +2711,64 @@ export default function MockInterviews() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
                 <span className="text-xs text-[#5A6478] uppercase font-bold block">Total Interviews</span>
-                <span className="text-2xl font-extrabold font-mono text-[#0A0E1A] mt-1 block">{sessions.length}</span>
+                <span className="text-2xl font-extrabold font-mono text-[#0A0E1A] mt-1 block">
+                  {userAnalytics?.totalInterviews ?? sessions.length}
+                </span>
               </div>
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
                 <span className="text-xs text-[#5A6478] uppercase font-bold block">Average Score</span>
                 <span className="text-2xl font-extrabold font-mono text-[#059669] mt-1 block">
-                  {completedScores.length > 0 ? `${avgReadinessScore}%` : "—"}
+                  {userAnalytics?.averageScore
+                    ? `${Math.round(userAnalytics.averageScore)}%`
+                    : completedScores.length > 0
+                    ? `${avgReadinessScore}%`
+                    : "—"}
                 </span>
               </div>
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
-                <span className="text-xs text-[#5A6478] uppercase font-bold block">Mastery Rating</span>
+                <span className="text-xs text-[#5A6478] uppercase font-bold block">Mastery Readiness</span>
                 <span className="text-2xl font-extrabold font-mono text-purple-600 mt-1 block">
-                  {sessions.length > 0 ? `${1200 + Math.round(avgReadinessScore * 6)} Elo` : "—"}
+                  {masteryProgress?.readinessScore != null
+                    ? `${Math.round(masteryProgress.readinessScore)}% (${masteryProgress.completedSprints ?? 0}/${masteryProgress.plannedSprintsPerWeek ?? 5})`
+                    : sessions.length > 0
+                    ? `${1200 + Math.round(avgReadinessScore * 6)} Elo`
+                    : "—"}
                 </span>
               </div>
             </div>
+
+            {isAuthenticated && (
+              <form
+                onSubmit={handleScheduleInterview}
+                className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs flex flex-col sm:flex-row sm:items-end gap-3"
+              >
+                <div className="flex-1">
+                  <label className="block text-xs font-bold text-[#0A0E1A] mb-1">
+                    Schedule Future Mock Session ({selectedRole})
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={scheduleDateTime}
+                    onChange={(e) => setScheduleDateTime(e.target.value)}
+                    className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={schedulingSession}
+                  className="rounded-xl bg-[#E5322D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#D32F2F] disabled:opacity-50 transition shrink-0"
+                >
+                  {schedulingSession ? "Scheduling..." : "Schedule Session"}
+                </button>
+              </form>
+            )}
+
+            {scheduleNotice && (
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#065F46]">
+                {scheduleNotice}
+              </div>
+            )}
 
             <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
               <h3 className="font-heading text-base font-extrabold text-[#0A0E1A] mb-4">Historical Sparring Logs</h3>
@@ -2543,13 +2794,22 @@ export default function MockInterviews() {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
                       <span className="text-xl font-extrabold font-mono text-[#059669]">
                         {typeof (s.score ?? s.overallScore) === "number" ? `${s.score ?? s.overallScore}%` : "—"}
                       </span>
                       <span className="block text-[10px] font-bold text-[#059669] uppercase">
-                        {s.verdict || "Completed"}
+                        {s.status || s.verdict || "Completed"}
                       </span>
+                      {(s.status === "SCHEDULED" || s.status === "PENDING") && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelInterview(s.id)}
+                          className="rounded-lg border border-gray-200 px-2.5 py-1 text-[10px] font-semibold text-[#5A6478] hover:border-[#E5322D] hover:text-[#E5322D] transition"
+                        >
+                          Cancel
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

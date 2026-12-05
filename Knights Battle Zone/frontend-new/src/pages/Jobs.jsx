@@ -22,7 +22,7 @@ import {
   Eye,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { jobsApi, placementApi, resumeApi } from "../services/api";
+import { jobsApi, placementApi, placementPortalApi, resumeApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { KnightCrest, TrophyIllustration } from "../components/svg";
 
@@ -52,8 +52,11 @@ export default function Jobs() {
   const [uploadingResume, setUploadingResume] = useState(false);
   const [resumeUploadNote, setResumeUploadNote] = useState("");
 
-  // Modals
+  // Modals & Placement Portal Dashboard / Tests
+  const [studentDashboard, setStudentDashboard] = useState(null);
   const [viewingJob, setViewingJob] = useState(null);
+  const [viewingJobTests, setViewingJobTests] = useState([]);
+  const [viewingJobReadiness, setViewingJobReadiness] = useState(null);
   const [selectedJob, setSelectedJob] = useState(null);
   const [resumeUrl, setResumeUrl] = useState("");
   const [coverLetter, setCoverLetter] = useState("");
@@ -70,8 +73,15 @@ export default function Jobs() {
 
       if (isAuthenticated) {
         try {
-          const appsData = await jobsApi.getMyApplications();
+          const [appsData, stuDash, placDash] = await Promise.all([
+            jobsApi.getMyApplications(),
+            placementPortalApi.getStudentDashboard().catch(() => null),
+            placementPortalApi.getPlacementDashboard().catch(() => null),
+          ]);
           setApplications(Array.isArray(appsData) ? appsData : []);
+          if (stuDash || placDash) {
+            setStudentDashboard({ ...(placDash || {}), ...(stuDash || {}) });
+          }
         } catch (appErr) {
           console.warn("My applications error:", appErr);
         }
@@ -144,6 +154,29 @@ export default function Jobs() {
     }
   };
 
+  const handleViewJobDetails = async (job) => {
+    setViewingJob(job);
+    setViewingJobTests([]);
+    setViewingJobReadiness(null);
+    const companyId = job.companyId || job.id;
+    const [freshJob, tests, readiness] = await Promise.allSettled([
+      jobsApi.getById(job.id),
+      placementPortalApi.getTestsByJob(job.id),
+      isAuthenticated && user?.id && companyId
+        ? placementPortalApi.getUserPlacementReadiness(user.id, companyId)
+        : Promise.resolve(null),
+    ]);
+    if (freshJob.status === "fulfilled" && freshJob.value) {
+      setViewingJob(freshJob.value);
+    }
+    if (tests.status === "fulfilled" && Array.isArray(tests.value)) {
+      setViewingJobTests(tests.value);
+    }
+    if (readiness.status === "fulfilled" && readiness.value) {
+      setViewingJobReadiness(readiness.value);
+    }
+  };
+
   const handleOpenApplyModal = (job) => {
     if (!isAuthenticated) {
       navigate("/login", { state: { from: "/jobs" } });
@@ -194,25 +227,29 @@ export default function Jobs() {
 
   // Filtered Jobs
   const filteredJobs = jobs.filter((j) => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    const textBlob = `${j.title || ""} ${j.companyName || ""} ${j.location || ""} ${j.description || ""} ${j.eligibilityCriteria || ""} ${j.salary || ""}`.toLowerCase();
     const matchesSearch =
       !q ||
-      j.title?.toLowerCase().includes(q) ||
-      j.companyName?.toLowerCase().includes(q) ||
-      j.location?.toLowerCase().includes(q) ||
-      j.description?.toLowerCase().includes(q) ||
-      (j.skills && j.skills.some((s) => s.toLowerCase().includes(q)));
+      textBlob.includes(q) ||
+      (Array.isArray(j.skills) && j.skills.some((s) => s.toLowerCase().includes(q)));
 
     if (!matchesSearch) return false;
 
+    const isInternship =
+      j.employmentType?.toLowerCase() === "internship" ||
+      /\bintern(ship)?\b/i.test(`${j.title || ""} ${j.description || ""}`);
+
     if (typeFilter === "Remote") {
-      return j.location?.toLowerCase().includes("remote");
-    }
-    if (typeFilter === "Full-time") {
-      return j.employmentType?.toLowerCase() === "full-time";
+      return `${j.location || ""} ${j.description || ""}`.toLowerCase().includes("remote");
     }
     if (typeFilter === "Internship") {
-      return j.employmentType?.toLowerCase() === "internship";
+      return isInternship;
+    }
+    if (typeFilter === "Full-time") {
+      return j.employmentType
+        ? j.employmentType.toLowerCase() === "full-time"
+        : !isInternship;
     }
     return true;
   });
@@ -261,12 +298,26 @@ export default function Jobs() {
                 </p>
               </div>
 
-              {isAuthenticated && applications.length > 0 && (
-                <div className="border-l border-gray-200 pl-4 ml-1">
-                  <p className="text-2xl font-extrabold font-mono text-[#059669] leading-none">{applications.length}</p>
-                  <p className="text-[11px] font-semibold text-[#5A6478] uppercase tracking-wider mt-1">
-                    My Apps
-                  </p>
+              {isAuthenticated && (applications.length > 0 || studentDashboard) && (
+                <div className="border-l border-gray-200 pl-4 ml-1 flex items-center gap-4">
+                  <div>
+                    <p className="text-2xl font-extrabold font-mono text-[#059669] leading-none">
+                      {studentDashboard?.myApplications ?? applications.length}
+                    </p>
+                    <p className="text-[11px] font-semibold text-[#5A6478] uppercase tracking-wider mt-1">
+                      My Apps
+                    </p>
+                  </div>
+                  {studentDashboard?.companiesHiring != null && (
+                    <div className="border-l border-gray-200 pl-4">
+                      <p className="text-2xl font-extrabold font-mono text-[#0A0E1A] leading-none">
+                        {studentDashboard.companiesHiring}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#5A6478] uppercase tracking-wider mt-1">
+                        Hiring Cos
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -773,6 +824,12 @@ export default function Jobs() {
                           </span>
                         )}
 
+                        {job.eligibilityCriteria && (
+                          <span className="text-[11px] font-semibold text-[#5A6478] bg-[#F4F5F8] border border-gray-200 px-2 py-0.5 rounded-md">
+                            {job.eligibilityCriteria}
+                          </span>
+                        )}
+
                         {job.requiredRating && (
                           <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-mono">
                             ★ {job.requiredRating}+ Rating
@@ -813,7 +870,7 @@ export default function Jobs() {
 
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => setViewingJob(job)}
+                          onClick={() => handleViewJobDetails(job)}
                           className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0E1A] hover:bg-gray-50 transition"
                         >
                           <Eye size={13} />
@@ -944,7 +1001,7 @@ export default function Jobs() {
 
                         {job && (
                           <button
-                            onClick={() => setViewingJob(job)}
+                            onClick={() => handleViewJobDetails(job)}
                             className="p-2 rounded-lg text-[#5A6478] hover:bg-gray-100 hover:text-[#0A0E1A] transition"
                             title="View Job Details"
                           >
@@ -1030,6 +1087,49 @@ export default function Jobs() {
                       >
                         {skill}
                       </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {viewingJobReadiness && (
+                <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2]/40 p-4 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold uppercase tracking-wider text-[#B91C1C]">
+                      Your Company Readiness Match
+                    </span>
+                    <span className="font-mono font-extrabold text-[#E5322D]">
+                      {Math.round(viewingJobReadiness.readinessScore ?? viewingJobReadiness.score ?? 0)}%
+                    </span>
+                  </div>
+                  {viewingJobReadiness.recommendation && (
+                    <p className="text-[#5A6478]">{viewingJobReadiness.recommendation}</p>
+                  )}
+                </div>
+              )}
+
+              {viewingJobTests.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-2">
+                    Scheduled Placement Assessments ({viewingJobTests.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {viewingJobTests.map((t) => (
+                      <div
+                        key={t.id}
+                        className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-[#0A0E1A]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                          <span>
+                            {t.scheduledDate ? new Date(t.scheduledDate).toLocaleString() : "Upcoming Assessment"}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#B45309]">
+                            {t.duration || 60}m · {t.totalMarks || 100} marks (Pass: {t.passingMarks || 50})
+                          </span>
+                        </div>
+                        {t.instructions && (
+                          <p className="mt-1 text-[11px] text-[#5A6478]">{t.instructions}</p>
+                        )}
+                      </div>
                     ))}
                   </div>
                 </div>

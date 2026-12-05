@@ -85,7 +85,19 @@ export default function QuizAttempt() {
     } catch (e) {
       console.warn("Error saving disqualified attempt:", e);
     }
-  }, [exitFullscreenSafely, quiz]);
+
+    if (isAuthenticated && quiz?.id) {
+      quizzesApi
+        .submitAttempt({
+          quizId: Number(quiz.id),
+          answers: (quiz.questions || []).map((q) => ({
+            questionId: q.id,
+            selectedOption: null,
+          })),
+        })
+        .catch(() => null);
+    }
+  }, [exitFullscreenSafely, quiz, isAuthenticated]);
 
   const initializeQuizState = useCallback((quizObj) => {
     setQuiz(quizObj);

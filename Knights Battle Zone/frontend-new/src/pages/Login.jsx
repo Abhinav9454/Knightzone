@@ -162,9 +162,12 @@ const Login = () => {
                 <label htmlFor="password" className="text-xs font-semibold text-[#0A0E1A]">
                   Password
                 </label>
-                <span className="text-[11px] font-mono text-[#5A6478]">
-                  Encrypted session
-                </span>
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-semibold text-[#E5322D] hover:underline"
+                >
+                  Forgot password?
+                </Link>
               </div>
 
               <div className="relative">

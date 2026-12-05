@@ -92,13 +92,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         // Register "/ws" as the WebSocket endpoint
         registry.addEndpoint("/ws")
-                // Allow connections from frontend origins
-                .setAllowedOrigins(allowedOrigins)
+                // Allow connections from frontend origins and port/host patterns
+                .setAllowedOriginPatterns(allowedOrigins)
                 // Enable SockJS fallback options
                 .withSockJS();
         
         // Alternative endpoint without SockJS for clients that support native WebSocket
         registry.addEndpoint("/ws")
-                .setAllowedOrigins(allowedOrigins);
+                .setAllowedOriginPatterns(allowedOrigins);
     }
 }

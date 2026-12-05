@@ -33,35 +33,84 @@ public class ContributionService {
     private static final Map<String, ContributionTypeConfig> TYPE_CONFIGS = createTypeConfigs();
     private static final Map<String, String> TYPE_ALIASES = Map.of(
             "PROBLEM_ADDED", "SOLUTION",
+            "EDITORIAL_SOLUTION", "TUTORIAL",
+            "HINT_CONTRIBUTION", "DOC_IMPROVEMENT",
             "TEST_CASE_ADDED", "REVIEW",
+            "TEST_CASE_REPORT", "BUG_REPORT",
             "EDITORIAL_WRITTEN", "TUTORIAL",
             "ARTICLE_WRITTEN", "ARTICLE",
             "COMMENT", "DISCUSSION"
     );
 
     private final ContributionRepository contributionRepository;
+    private final ContributionSubmissionRepository contributionSubmissionRepository;
 
-    public ContributionService(ContributionRepository contributionRepository) {
+    public ContributionService(
+            ContributionRepository contributionRepository,
+            ContributionSubmissionRepository contributionSubmissionRepository) {
         this.contributionRepository = contributionRepository;
+        this.contributionSubmissionRepository = contributionSubmissionRepository;
     }
 
     @Transactional
-    public void addContribution(Long userId, String type, Long referenceId) {
+    public ContributionHistoryDTO addContribution(Long userId, String type, Long referenceId) {
+        return addContribution(userId, type, referenceId, null, null, null, null, null, null, null, null);
+    }
+
+    @Transactional
+    public ContributionHistoryDTO addContribution(
+            Long userId,
+            String type,
+            Long referenceId,
+            String title,
+            String difficulty,
+            String category,
+            String description,
+            String constraintsText,
+            String sampleInput,
+            String sampleOutput,
+            String solutionCode) {
         if (userId == null || userId <= 0) {
             throw new IllegalArgumentException("Valid userId is required.");
         }
         ContributionTypeConfig config = resolveConfig(type);
-        if (Boolean.TRUE.equals(config.requiresReferenceId()) && (referenceId == null || referenceId <= 0)) {
+        boolean hasAuthoredContent = title != null && !title.isBlank();
+        if (Boolean.TRUE.equals(config.requiresReferenceId()) && !hasAuthoredContent && (referenceId == null || referenceId <= 0)) {
             throw new IllegalArgumentException(config.label() + " requires a valid reference ID.");
         }
+        String cleanTitle = trimToNull(title, 255);
+        LocalDateTime now = LocalDateTime.now();
         Contribution c = Contribution.builder()
                 .userId(userId)
                 .type(config.key())
                 .referenceId(referenceId)
                 .points(config.points())
-                .createdAt(LocalDateTime.now())
+                .createdAt(now)
                 .build();
-        contributionRepository.save(c);
+        Contribution saved = contributionRepository.save(c);
+
+        ContributionSubmission submissionMeta = null;
+        if (cleanTitle != null || "PROBLEM_SUBMISSION".equals(config.key())) {
+            String resolvedStatus = "PROBLEM_SUBMISSION".equals(config.key()) || cleanTitle != null
+                    ? "PENDING_REVIEW"
+                    : "RECORDED";
+            submissionMeta = contributionSubmissionRepository.save(ContributionSubmission.builder()
+                    .contributionId(saved.getId())
+                    .userId(userId)
+                    .type(config.key())
+                    .title(cleanTitle != null ? cleanTitle : config.label())
+                    .difficulty(trimToNull(difficulty, 32))
+                    .category(trimToNull(category, 120))
+                    .description(trimToNull(description, 16000))
+                    .constraintsText(trimToNull(constraintsText, 8000))
+                    .sampleInput(trimToNull(sampleInput, 8000))
+                    .sampleOutput(trimToNull(sampleOutput, 8000))
+                    .solutionCode(trimToNull(solutionCode, 32000))
+                    .status(resolvedStatus)
+                    .createdAt(now)
+                    .build());
+        }
+        return toHistoryDto(saved, config, submissionMeta);
     }
 
     public Integer getContributionIndex(Long userId) {
@@ -108,19 +157,42 @@ public class ContributionService {
     public List<ContributionHistoryDTO> getUserHistory(Long userId, int limit) {
         int safeLimit = clamp(limit, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT);
         List<Contribution> rows = contributionRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, safeLimit));
+        List<Long> contribIds = rows.stream().map(Contribution::getId).filter(Objects::nonNull).toList();
+        Map<Long, ContributionSubmission> metaByContribId = contribIds.isEmpty()
+                ? Map.of()
+                : contributionSubmissionRepository.findByContributionIdIn(contribIds).stream()
+                        .filter(m -> m.getContributionId() != null)
+                        .collect(Collectors.toMap(
+                                ContributionSubmission::getContributionId,
+                                m -> m,
+                                (a, b) -> a));
         return rows.stream()
-                .map(row -> {
-                    ContributionTypeConfig config = resolveConfig(row.getType());
-                    return ContributionHistoryDTO.builder()
-                            .id(row.getId())
-                            .type(config.key())
-                            .label(config.label())
-                            .referenceId(row.getReferenceId())
-                            .points(row.getPoints())
-                            .createdAt(row.getCreatedAt())
-                            .build();
-                })
+                .map(row -> toHistoryDto(row, resolveConfig(row.getType()), metaByContribId.get(row.getId())))
                 .toList();
+    }
+
+    private ContributionHistoryDTO toHistoryDto(
+            Contribution row,
+            ContributionTypeConfig config,
+            ContributionSubmission meta) {
+        String title = meta != null && meta.getTitle() != null && !meta.getTitle().isBlank()
+                ? meta.getTitle()
+                : config.label();
+        String status = meta != null && meta.getStatus() != null && !meta.getStatus().isBlank()
+                ? meta.getStatus()
+                : "RECORDED";
+        return ContributionHistoryDTO.builder()
+                .id(row.getId())
+                .type(config.key())
+                .label(config.label())
+                .title(title)
+                .difficulty(meta == null ? null : meta.getDifficulty())
+                .category(meta == null ? null : meta.getCategory())
+                .status(status)
+                .referenceId(row.getReferenceId())
+                .points(row.getPoints())
+                .createdAt(row.getCreatedAt())
+                .build();
     }
 
     public ContributionSummaryDTO getUserSummary(Long userId) {
@@ -230,6 +302,14 @@ public class ContributionService {
     private static Map<String, ContributionTypeConfig> createTypeConfigs() {
         Map<String, ContributionTypeConfig> configs = new LinkedHashMap<>();
         register(configs, new ContributionTypeConfig(
+                "PROBLEM_SUBMISSION",
+                "Problem Authoring",
+                "Craft an algorithmic problem with test cases, edge cases, and constraints.",
+                100,
+                "Include clear constraints, samples, and an optimal reference solution.",
+                false
+        ));
+        register(configs, new ContributionTypeConfig(
                 "ARTICLE",
                 "Article",
                 "Write a practical or conceptual article for the community.",
@@ -290,6 +370,17 @@ public class ContributionService {
 
     private static void register(Map<String, ContributionTypeConfig> configs, ContributionTypeConfig config) {
         configs.put(config.key(), config);
+    }
+
+    private static String trimToNull(String value, int maxLen) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > maxLen ? trimmed.substring(0, maxLen) : trimmed;
     }
 
     private static int clamp(int value, int fallback, int max) {

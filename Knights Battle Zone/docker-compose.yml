@@ -100,6 +100,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: "${MYSQL_PASSWORD:?Error: Set MYSQL_PASSWORD in .env}"
       SPRING_REDIS_HOST: "redis"
       SPRING_REDIS_PORT: "6379"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       SPRING_RABBITMQ_HOST: "rabbitmq"
       SPRING_RABBITMQ_PORT: "5672"
       SPRING_FLYWAY_ENABLED: "${SPRING_FLYWAY_ENABLED:-true}"
@@ -110,7 +113,7 @@ services:
       JUDGE_INTERNAL_TOKEN: "${JUDGE_INTERNAL_TOKEN:?Error: Set JUDGE_INTERNAL_TOKEN in .env}"
       JUDGE_SERVICE_URL: "http://localhost:8080/api"
       JUDGE_DOCKER_ENABLED: "true"
-      CORS_ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173,http://frontend:80"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:3000,https://localhost:3000,http://localhost:5173,https://localhost:5173,http://localhost,https://localhost,http://localhost:*,https://localhost:*,http://127.0.0.1:3000,https://127.0.0.1:3000,http://127.0.0.1:5173,https://127.0.0.1:5173,http://127.0.0.1,https://127.0.0.1,http://127.0.0.1:*,https://127.0.0.1:*,http://184.192.193.74:3000,https://184.192.193.74:3000,http://184.192.193.74,https://184.192.193.74,http://184.192.193.74:*,https://184.192.193.74:*,http://frontend,http://frontend:*,http://*,https://*,http://*:*,https://*:*}"
       SERVER_PORT: "8080"
       BOOTSTRAP_ADMIN_ENABLED: "${BOOTSTRAP_ADMIN_ENABLED:-true}"
       BOOTSTRAP_ADMIN_EMAIL: "${BOOTSTRAP_ADMIN_EMAIL:-admin@knightzone.dev}"
@@ -119,6 +122,8 @@ services:
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
     ports:
       - "${BACKEND_PORT:-8080}:8080"
+    group_add:
+      - "${DOCKER_GID:-0}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:

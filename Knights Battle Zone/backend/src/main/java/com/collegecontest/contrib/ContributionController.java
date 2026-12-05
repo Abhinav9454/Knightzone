@@ -24,10 +24,21 @@ public class ContributionController {
     }
 
     @PostMapping
-    public ResponseEntity<Void> add(@RequestBody ContributionRequest req) {
+    public ResponseEntity<ContributionHistoryDTO> add(@RequestBody ContributionRequest req) {
         Long targetUserId = SecurityUtils.resolveSelfOrAdminUserId(req.getUserId(), userRepository);
-        contributionService.addContribution(targetUserId, req.getType(), req.getReferenceId());
-        return ResponseEntity.noContent().build();
+        ContributionHistoryDTO created = contributionService.addContribution(
+                targetUserId,
+                req.getType(),
+                req.getReferenceId(),
+                req.getTitle(),
+                req.getDifficulty(),
+                req.getCategory(),
+                req.getDescription(),
+                req.getConstraints(),
+                req.getSampleInput(),
+                req.getSampleOutput(),
+                req.getSolutionCode());
+        return ResponseEntity.ok(created);
     }
 
     @GetMapping("/leaderboard")
@@ -61,6 +72,14 @@ public class ContributionController {
         private Long userId;
         private String type;
         private Long referenceId;
+        private String title;
+        private String difficulty;
+        private String category;
+        private String description;
+        private String constraints;
+        private String sampleInput;
+        private String sampleOutput;
+        private String solutionCode;
 
         public Long getUserId() {
             return userId;
@@ -84,6 +103,70 @@ public class ContributionController {
 
         public void setReferenceId(Long referenceId) {
             this.referenceId = referenceId;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getDifficulty() {
+            return difficulty;
+        }
+
+        public void setDifficulty(String difficulty) {
+            this.difficulty = difficulty;
+        }
+
+        public String getCategory() {
+            return category;
+        }
+
+        public void setCategory(String category) {
+            this.category = category;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public String getConstraints() {
+            return constraints;
+        }
+
+        public void setConstraints(String constraints) {
+            this.constraints = constraints;
+        }
+
+        public String getSampleInput() {
+            return sampleInput;
+        }
+
+        public void setSampleInput(String sampleInput) {
+            this.sampleInput = sampleInput;
+        }
+
+        public String getSampleOutput() {
+            return sampleOutput;
+        }
+
+        public void setSampleOutput(String sampleOutput) {
+            this.sampleOutput = sampleOutput;
+        }
+
+        public String getSolutionCode() {
+            return solutionCode;
+        }
+
+        public void setSolutionCode(String solutionCode) {
+            this.solutionCode = solutionCode;
         }
     }
 }

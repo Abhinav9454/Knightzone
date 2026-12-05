@@ -28,7 +28,8 @@ import {
   Terminal,
   ChevronRight,
 } from "lucide-react";
-import { contestsApi, submissionsApi, adminApi, certificatesApi, proctoringApi } from "../services/api";
+import { contestsApi, submissionsApi, adminApi, certificatesApi, proctoringApi, shadowRankingsApi } from "../services/api";
+import { wsClient } from "../services/wsClient";
 import { toLocalDateTimeIso } from "../utils/dateUtils";
 import { useAuth } from "../context/AuthContext";
 import { TrophyIllustration } from "../components/svg";
@@ -38,13 +39,16 @@ const currentEpochMs = () => Date.now();
 export default function ContestDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isAdmin } = useAuth();
+  const { user, isAuthenticated, isAdmin } = useAuth();
 
   const [contest, setContest] = useState(null);
   const [problems, setProblems] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [firstSolvers, setFirstSolvers] = useState([]);
-  const [activeTab, setActiveTab] = useState("problems"); // "problems" | "leaderboard" | "firstSolvers"
+  const [shadowRankings, setShadowRankings] = useState([]);
+  const [myShadowRank, setMyShadowRank] = useState(null);
+  const [computingShadow, setComputingShadow] = useState(false);
+  const [activeTab, setActiveTab] = useState("problems"); // "problems" | "leaderboard" | "firstSolvers" | "shadow"
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [registered, setRegistered] = useState(false);
@@ -266,18 +270,24 @@ export default function ContestDetails() {
     }, 1000);
   }, []);
 
+  const userId = user?.id;
+
   const loadSubResources = useCallback(async () => {
     try {
       const requests = [
         contestsApi.getProblems(id),
         contestsApi.getLeaderboard(id),
         contestsApi.getFirstSolvers(id),
+        shadowRankingsApi.getLeaderboard(id),
       ];
       if (isAuthenticated) {
         requests.push(submissionsApi.getMySubmissions());
+        if (userId) {
+          requests.push(shadowRankingsApi.getMyRank(id, userId));
+        }
       }
 
-      const [probRes, leadRes, firstRes, mySubsRes] = await Promise.allSettled(requests);
+      const [probRes, leadRes, firstRes, shadowRes, mySubsRes, myShadowRes] = await Promise.allSettled(requests);
 
       if (probRes.status === "fulfilled" && Array.isArray(probRes.value)) {
         setProblems(probRes.value);
@@ -287,6 +297,12 @@ export default function ContestDetails() {
       }
       if (firstRes.status === "fulfilled" && Array.isArray(firstRes.value)) {
         setFirstSolvers(firstRes.value);
+      }
+      if (shadowRes.status === "fulfilled" && Array.isArray(shadowRes.value)) {
+        setShadowRankings(shadowRes.value);
+      }
+      if (myShadowRes && myShadowRes.status === "fulfilled" && myShadowRes.value) {
+        setMyShadowRank(myShadowRes.value);
       }
       if (mySubsRes && mySubsRes.status === "fulfilled" && Array.isArray(mySubsRes.value)) {
         const acceptedIds = new Set(
@@ -302,7 +318,20 @@ export default function ContestDetails() {
     } catch (subErr) {
       console.warn("Sub-resources error:", subErr);
     }
-  }, [id, isAuthenticated]);
+  }, [id, isAuthenticated, userId]);
+
+  const handleComputeShadowRankings = async () => {
+    try {
+      setComputingShadow(true);
+      await shadowRankingsApi.compute(id);
+      await loadSubResources();
+      setNotice({ type: "success", text: "Shadow rankings recomputed." });
+    } catch (err) {
+      setNotice({ type: "error", text: err?.response?.data?.message || "Failed to compute shadow rankings." });
+    } finally {
+      setComputingShadow(false);
+    }
+  };
 
   const loadContestData = useCallback(async () => {
     try {
@@ -390,6 +419,36 @@ export default function ContestDetails() {
       setNotice({ type: "error", text: "Failed to make contest live: " + (err.response?.data?.message || err.message) });
     }
   };
+
+  const authUserId = user?.id;
+  useEffect(() => {
+    if (!isAuthenticated || !authUserId) return;
+    const unsubscribe = wsClient.subscribe(`/topic/submissions/user/${authUserId}`, (payload) => {
+      if (!payload || payload.type !== "SUBMISSION_STATUS_UPDATE") return;
+      const verdict = payload.status || "Updated";
+      const isAccepted = verdict === "Accepted" || verdict === "ACCEPTED";
+      if (payload.problemId && isAccepted) {
+        setSolvedProblemIds((prev) => new Set([...prev, payload.problemId]));
+      }
+      if (activeProblem && payload.problemId && Number(payload.problemId) === Number(activeProblem.id)) {
+        setConsoleOutput((prev) =>
+          `${prev ? prev + "\n" : ""}[Live Judge Push] Verdict: ${verdict}`
+        );
+        setSubmissionResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: verdict,
+                score: isAccepted ? (activeProblem.points ?? prev.score) : prev.score,
+                isAccepted,
+              }
+            : prev
+        );
+      }
+      loadSubResources();
+    });
+    return () => unsubscribe();
+  }, [isAuthenticated, authUserId, activeProblem, loadSubResources]);
 
   const handleRegister = async () => {
     if (!isAuthenticated) {
@@ -852,6 +911,19 @@ export default function ContestDetails() {
                 <Award size={14} />
                 First Blood ({firstSolvers.length})
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("shadow")}
+                className={`inline-flex items-center gap-2 pb-3 px-3 text-xs font-semibold transition border-b-2 shrink-0 ${
+                  activeTab === "shadow"
+                    ? "border-[#E5322D] text-[#E5322D]"
+                    : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
+                }`}
+              >
+                <Zap size={14} />
+                Shadow Rankings ({shadowRankings.length})
+              </button>
             </div>
 
             <button
@@ -1013,10 +1085,10 @@ export default function ContestDetails() {
                             {entry.college || "Independent Knight"}
                           </td>
                           <td className="py-3.5 px-5 text-center font-bold text-[#059669]">
-                            {entry.solvedCount ?? entry.problemsSolved ?? 1}
+                            {entry.solved ?? entry.solvedCount ?? entry.problemsSolved ?? 0}
                           </td>
                           <td className="py-3.5 px-5 text-right font-mono font-bold text-[#0A0E1A]">
-                            {entry.score ?? entry.totalScore ?? 100} pts
+                            {entry.totalPoints ?? entry.score ?? entry.totalScore ?? 0} pts
                           </td>
                         </tr>
                       ))}
@@ -1026,35 +1098,91 @@ export default function ContestDetails() {
               </div>
             )}
           </div>
-        ) : firstSolvers.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
-            <Award className="mx-auto h-12 w-12 text-[#94A3B8] mb-3" />
-            <h3 className="font-heading text-base font-bold text-[#0A0E1A]">First Blood awaits!</h3>
-            <p className="text-xs text-[#5A6478] mt-1">
-              No solvers have claimed First Blood on these problems yet.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {firstSolvers.map((item, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl border border-amber-200 bg-white p-5 flex items-center justify-between shadow-2xs"
-              >
-                <div>
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#B45309] bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                    First Blood
-                  </span>
-                  <h4 className="font-heading text-sm font-bold text-[#0A0E1A] mt-2">
-                    {item.problemTitle || `Problem #${item.problemId}`}
-                  </h4>
-                  <p className="text-xs text-[#5A6478] mt-0.5">
-                    Solved by: <span className="font-bold text-[#E5322D]">{item.userName || "Champion Knight"}</span>
-                  </p>
+        ) : activeTab === "firstSolvers" ? (
+          firstSolvers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
+              <Award className="mx-auto h-12 w-12 text-[#94A3B8] mb-3" />
+              <h3 className="font-heading text-base font-bold text-[#0A0E1A]">First Blood awaits!</h3>
+              <p className="text-xs text-[#5A6478] mt-1">
+                No solvers have claimed First Blood on these problems yet.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {firstSolvers.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-amber-200 bg-white p-5 flex items-center justify-between shadow-2xs"
+                >
+                  <div>
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#B45309] bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                      First Blood
+                    </span>
+                    <h4 className="font-heading text-sm font-bold text-[#0A0E1A] mt-2">
+                      {item.problemTitle || `Problem #${item.problemId}`}
+                    </h4>
+                    <p className="text-xs text-[#5A6478] mt-0.5">
+                      Solved by: <span className="font-bold text-[#E5322D]">{item.userName || "Champion Knight"}</span>
+                    </p>
+                  </div>
+                  <Flame size={26} className="text-[#D97706]" />
                 </div>
-                <Flame size={26} className="text-[#D97706]" />
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xs">
+              <div>
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+                  Shadow Efficiency Standings
+                </h3>
+                <p className="text-xs text-[#5A6478] mt-0.5">
+                  {myShadowRank
+                    ? `Your Shadow Rank: #${myShadowRank.shadowRank} (Metric ${myShadowRank.metricValue?.toFixed?.(2) ?? myShadowRank.metricValue})`
+                    : "Alternative efficiency ranking metric computed across contest submissions."}
+                </p>
               </div>
-            ))}
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={computingShadow}
+                  onClick={handleComputeShadowRankings}
+                  className="rounded-xl bg-[#0A0E1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E5322D] disabled:opacity-50 transition shrink-0"
+                >
+                  {computingShadow ? "Computing..." : "Recompute Shadow Ranks"}
+                </button>
+              )}
+            </div>
+
+            {shadowRankings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center text-xs text-[#5A6478]">
+                No shadow rankings computed for this contest yet.
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden shadow-2xs">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F8FAFC] border-b border-[#E5E7EB] font-mono text-[11px] uppercase text-[#5A6478]">
+                    <tr>
+                      <th className="py-3.5 px-5">Shadow Rank</th>
+                      <th className="py-3.5 px-5">Knight</th>
+                      <th className="py-3.5 px-5 text-right">Metric Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {shadowRankings.map((sr, idx) => (
+                      <tr key={sr.userId || idx} className="hover:bg-[#F8FAFC]">
+                        <td className="py-3.5 px-5 font-mono font-bold text-[#E5322D]">#{sr.shadowRank ?? idx + 1}</td>
+                        <td className="py-3.5 px-5 font-semibold text-[#0A0E1A]">{sr.username || `Knight #${sr.userId}`}</td>
+                        <td className="py-3.5 px-5 text-right font-mono font-bold text-[#059669]">
+                          {typeof sr.metricValue === "number" ? sr.metricValue.toFixed(2) : sr.metricValue}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   GitPullRequest,
@@ -57,8 +57,12 @@ export default function Contributions() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const [myContributions, setMyContributions] = useState([]);
+  const [contributionTypes, setContributionTypes] = useState([]);
+  const [userSummary, setUserSummary] = useState(null);
 
-  useEffect(() => {
+  const userId = user?.id;
+
+  const refreshContributionsData = useCallback(() => {
     contributionsApi
       .getLeaderboard(10)
       .then((data) => {
@@ -66,24 +70,40 @@ export default function Contributions() {
           setLeaderboard(
             data.map((d, i) => ({
               rank: i + 1,
-              name: d.userName || d.name || `Knight #${i + 1}`,
-              points: d.points ?? 0,
-              approvedCount: d.approvedCount ?? 0,
+              name: d.username || d.userName || d.name || `Knight #${i + 1}`,
+              points: d.totalPoints ?? d.points ?? 0,
+              approvedCount: d.contributionsCount ?? d.approvedCount ?? 0,
             }))
           );
         }
       })
       .catch(() => setLeaderboard([]));
 
-    if (user?.id) {
+    contributionsApi
+      .getTypes()
+      .then((types) => {
+        if (Array.isArray(types)) setContributionTypes(types);
+      })
+      .catch(() => null);
+
+    if (userId) {
       contributionsApi
-        .getUserHistory(user.id)
+        .getUserHistory(userId)
         .then((hist) => {
           if (Array.isArray(hist)) setMyContributions(hist);
         })
         .catch(() => setMyContributions([]));
+
+      contributionsApi
+        .getUserSummary(userId)
+        .then((sum) => setUserSummary(sum || null))
+        .catch(() => null);
     }
-  }, [user?.id]);
+  }, [userId]);
+
+  useEffect(() => {
+    refreshContributionsData();
+  }, [refreshContributionsData]);
 
   const handleSubmitProblem = async (e) => {
     e.preventDefault();
@@ -91,7 +111,9 @@ export default function Contributions() {
 
     try {
       setIsSubmitting(true);
+      setSubmitError("");
       const created = await contributionsApi.addContribution({
+        userId: user?.id,
         type: "PROBLEM_SUBMISSION",
         title: problemTitle.trim(),
         difficulty,
@@ -104,23 +126,19 @@ export default function Contributions() {
       });
 
       setSubmitSuccess(true);
-      setMyContributions((prev) => [
-        created || {
-          id: Date.now(),
-          title: problemTitle.trim(),
-          type: "Problem Authoring",
-          date: "Just now",
-          status: "PENDING_REVIEW",
-          points: 100,
-        },
-        ...prev,
-      ]);
+      if (created && created.id) {
+        setMyContributions((prev) => [created, ...prev]);
+      }
+      refreshContributionsData();
 
       setTimeout(() => {
         setSubmitSuccess(false);
         setActiveTab("history");
         setProblemTitle("");
         setDescription("");
+        setConstraints("");
+        setSampleInput("");
+        setSampleOutput("");
         setSolutionCode("");
       }, 1400);
     } catch (err) {
@@ -194,7 +212,24 @@ export default function Contributions() {
         {/* TAB 1: OVERVIEW */}
         {activeTab === "overview" && (
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7">
+            <div className="lg:col-span-7 space-y-6">
+              {userSummary && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                    <span className="text-[10px] font-mono uppercase text-[#5A6478]">My Points</span>
+                    <p className="font-heading text-xl font-extrabold text-[#059669]">{userSummary.totalPoints ?? 0}</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                    <span className="text-[10px] font-mono uppercase text-[#5A6478]">Streak</span>
+                    <p className="font-heading text-xl font-extrabold text-[#E5322D]">{userSummary.currentStreakDays ?? 0}d</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                    <span className="text-[10px] font-mono uppercase text-[#5A6478]">Tier</span>
+                    <p className="font-heading text-sm font-bold text-[#0A0E1A] mt-1">{userSummary.badgeLevel || "New Contributor"}</p>
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
                 <h3 className="font-heading text-base font-bold text-[#0A0E1A] mb-1">
                   Contribution Perks &amp; Bounty Tiers
@@ -204,7 +239,15 @@ export default function Contributions() {
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {CONTRIBUTION_TYPES.map((type) => (
+                  {(contributionTypes.length > 0
+                    ? contributionTypes.map((ct) => ({
+                        type: ct.key,
+                        name: ct.label,
+                        points: `+${ct.points} pts`,
+                        desc: ct.description,
+                      }))
+                    : CONTRIBUTION_TYPES
+                  ).map((type) => (
                     <div
                       key={type.type}
                       className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 flex flex-col justify-between"
@@ -265,7 +308,7 @@ export default function Contributions() {
                           <div>
                             <span className="text-xs font-bold text-[#0A0E1A] block">{author.name}</span>
                             <span className="text-[11px] text-[#5A6478]">
-                              {author.approvedCount} approved challenges
+                              {author.approvedCount} contributions
                             </span>
                           </div>
                         </div>
@@ -446,32 +489,46 @@ export default function Contributions() {
                   You have not submitted any community challenges yet.
                 </p>
               ) : (
-                myContributions.map((item) => (
-                  <div key={item.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-[#0A0E1A]">{item.title}</span>
-                        <span className="rounded-full bg-[#F4F5F8] border border-[#E5E7EB] px-2.5 py-0.5 text-[10px] font-medium text-[#5A6478]">
-                          {item.type}
+                myContributions.map((item) => {
+                  const formattedDate =
+                    item.date ||
+                    (item.createdAt
+                      ? new Date(item.createdAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })
+                      : "Recently");
+                  const statusText = item.status || "RECORDED";
+                  return (
+                    <div key={item.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-[#0A0E1A]">
+                            {item.title || item.label || item.type}
+                          </span>
+                          <span className="rounded-full bg-[#F4F5F8] border border-[#E5E7EB] px-2.5 py-0.5 text-[10px] font-medium text-[#5A6478]">
+                            {item.label || item.type}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#5A6478]">Submitted {formattedDate}</span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-xs font-bold text-[#059669]">+{item.points ?? 0} pts</span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            statusText === "APPROVED" || statusText === "RECORDED"
+                              ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                              : "bg-amber-50 text-[#B45309] border-amber-200"
+                          }`}
+                        >
+                          {statusText}
                         </span>
                       </div>
-                      <span className="text-[11px] text-[#5A6478]">Submitted {item.date || "Recently"}</span>
                     </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs font-bold text-[#059669]">+{item.points ?? 100} pts</span>
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          item.status === "APPROVED"
-                            ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
-                            : "bg-amber-50 text-[#B45309] border-amber-200"
-                        }`}
-                      >
-                        {item.status}
-                      </span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

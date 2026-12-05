@@ -37,10 +37,17 @@ export default function AntiCheatWorkspace({
   const [comparisonData, setComparisonData] = useState(null);
   const [loadingComparison, setLoadingComparison] = useState(false);
 
-  // Proctoring tab state
+  // Proctoring, Known Snippets & Manual Review state
   const [proctoringSearch, setProctoringSearch] = useState("");
   const [violations, setViolations] = useState([]);
   const [loadingViolations, setLoadingViolations] = useState(false);
+  const [knownSnippets, setKnownSnippets] = useState([]);
+  const [snippetText, setSnippetText] = useState("");
+  const [snippetSource, setSnippetSource] = useState("");
+  const [savingSnippet, setSavingSnippet] = useState(false);
+  const [manualFlags, setManualFlags] = useState([]);
+  const [newFlagSubmissionId, setNewFlagSubmissionId] = useState("");
+  const [newFlagReason, setNewFlagReason] = useState("");
 
   const loadPlagiarismData = useCallback(async () => {
     try {
@@ -99,6 +106,91 @@ export default function AntiCheatWorkspace({
       clearTimeout(t);
     };
   }, [activeSubTab, selectedContestId]);
+
+  const loadKnownSnippets = useCallback(async () => {
+    try {
+      const rows = await adminApi.getKnownSnippets();
+      setKnownSnippets(Array.isArray(rows) ? rows : []);
+    } catch {
+      setKnownSnippets([]);
+    }
+  }, []);
+
+  const loadManualFlags = useCallback(async () => {
+    try {
+      const rows = await adminApi.listManualReviewFlags();
+      setManualFlags(Array.isArray(rows) ? rows : []);
+    } catch {
+      setManualFlags([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSubTab !== "snippets" && activeSubTab !== "flags") return;
+    const t = setTimeout(() => {
+      if (activeSubTab === "snippets") loadKnownSnippets();
+      if (activeSubTab === "flags") loadManualFlags();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [activeSubTab, loadKnownSnippets, loadManualFlags]);
+
+  const handleAddSnippet = async (e) => {
+    e.preventDefault();
+    if (!snippetText.trim()) return;
+    try {
+      setSavingSnippet(true);
+      await adminApi.addKnownSnippet({
+        snippetText: snippetText.trim(),
+        source: snippetSource.trim() || "Admin Known Reference",
+      });
+      setSnippetText("");
+      setSnippetSource("");
+      showNotification("Known snippet hashes indexed for plagiarism checks.");
+      loadKnownSnippets();
+    } catch {
+      showNotification("Failed to add known snippet", true);
+    } finally {
+      setSavingSnippet(false);
+    }
+  };
+
+  const handleDeleteSnippet = async (id) => {
+    try {
+      await adminApi.deleteKnownSnippet(id);
+      setKnownSnippets((prev) => prev.filter((s) => s.id !== id));
+      showNotification(`Removed known snippet #${id}`);
+    } catch {
+      showNotification("Failed to delete snippet", true);
+    }
+  };
+
+  const handleCreateManualFlag = async (e) => {
+    e.preventDefault();
+    if (!newFlagSubmissionId || !newFlagReason.trim()) return;
+    try {
+      await adminApi.createManualReviewFlag({
+        submissionId: Number(newFlagSubmissionId),
+        reason: newFlagReason.trim(),
+      });
+      setNewFlagSubmissionId("");
+      setNewFlagReason("");
+      showNotification("Manual review flag created.");
+      loadManualFlags();
+      onRefresh();
+    } catch {
+      showNotification("Failed to create manual review flag", true);
+    }
+  };
+
+  const handleDeleteManualFlag = async (id) => {
+    try {
+      await adminApi.deleteManualReviewFlag(id);
+      setManualFlags((prev) => prev.filter((f) => f.id !== id));
+      showNotification(`Deleted review flag #${id}`);
+    } catch {
+      showNotification("Failed to delete review flag", true);
+    }
+  };
 
   const handleRunPlagiarismScan = async () => {
     if (!selectedContestId) {
@@ -305,6 +397,18 @@ export default function AntiCheatWorkspace({
         >
           <UserX size={14} />
           <span>Suspicious Users ({suspiciousUsers.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("snippets")}
+          className={`pb-3 px-3 text-xs font-bold transition border-b-2 whitespace-nowrap flex items-center gap-1.5 ${
+            activeSubTab === "snippets"
+              ? "border-[#E5322D] text-[#E5322D]"
+              : "border-transparent text-[#5A6478] hover:text-[#0A0E1A]"
+          }`}
+        >
+          <FileCode size={14} />
+          <span>Known Snippets ({knownSnippets.length})</span>
         </button>
       </div>
 
@@ -631,7 +735,62 @@ export default function AntiCheatWorkspace({
       {/* SUB-TAB 4: REVIEW TICKETS                                            */}
       {/* ==================================================================== */}
       {activeSubTab === "flags" && (
-        <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
+        <div className="space-y-4">
+          <form
+            onSubmit={handleCreateManualFlag}
+            className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row gap-3 text-xs"
+          >
+            <input
+              type="number"
+              required
+              min={1}
+              value={newFlagSubmissionId}
+              onChange={(e) => setNewFlagSubmissionId(e.target.value)}
+              placeholder="Submission ID"
+              className="sm:w-36 rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 text-[#0A0E1A]"
+            />
+            <input
+              type="text"
+              required
+              value={newFlagReason}
+              onChange={(e) => setNewFlagReason(e.target.value)}
+              placeholder="Manual review reason (e.g. suspected template match)"
+              className="flex-1 rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 text-[#0A0E1A]"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-[#E5322D] px-4 py-2 font-bold text-white hover:bg-[#D32F2F] shrink-0"
+            >
+              Add Review Flag
+            </button>
+          </form>
+
+          {manualFlags.length > 0 && (
+            <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
+              <div className="border-b border-gray-200 bg-[#F8FAFC] px-4 py-2.5 text-[11px] font-bold uppercase text-[#5A6478]">
+                Manual Review Flags ({manualFlags.length})
+              </div>
+              <div className="divide-y divide-gray-100">
+                {manualFlags.map((mf) => (
+                  <div key={mf.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <span className="font-mono font-bold text-[#E5322D]">#{mf.id}</span> · Sub #{mf.submissionId} ·{" "}
+                      <span className="font-semibold text-[#0A0E1A]">{mf.reason}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteManualFlag(mf.id)}
+                      className="rounded-lg border border-gray-200 px-2.5 py-1 text-[11px] font-bold text-[#5A6478] hover:text-[#E5322D]"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-gray-200 bg-[#F8FAFC] font-bold uppercase tracking-wider text-[#5A6478]">
@@ -686,6 +845,7 @@ export default function AntiCheatWorkspace({
             </table>
           </div>
         </div>
+        </div>
       )}
 
       {/* ==================================================================== */}
@@ -739,6 +899,71 @@ export default function AntiCheatWorkspace({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === "snippets" && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddSnippet}
+            className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs space-y-3 text-xs"
+          >
+            <h3 className="font-heading text-sm font-bold text-[#0A0E1A]">
+              Index Known Code Snippet for Rolling-Hash Detection
+            </h3>
+            <input
+              type="text"
+              value={snippetSource}
+              onChange={(e) => setSnippetSource(e.target.value)}
+              placeholder="Source label (e.g. GeeksForGeeks Dijkstra Editorial)"
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2 text-[#0A0E1A]"
+            />
+            <textarea
+              required
+              rows={4}
+              value={snippetText}
+              onChange={(e) => setSnippetText(e.target.value)}
+              placeholder="Paste reference code snippet to index..."
+              className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-3 font-mono text-[#0A0E1A]"
+            />
+            <button
+              type="submit"
+              disabled={savingSnippet}
+              className="rounded-xl bg-[#E5322D] px-5 py-2 font-bold text-white hover:bg-[#D32F2F] disabled:opacity-50"
+            >
+              {savingSnippet ? "Indexing..." : "Index Snippet"}
+            </button>
+          </form>
+
+          <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
+            <div className="divide-y divide-gray-100">
+              {knownSnippets.length === 0 ? (
+                <p className="py-10 text-center text-xs text-[#5A6478]">
+                  No known snippets registered yet.
+                </p>
+              ) : (
+                knownSnippets.map((s) => (
+                  <div key={s.id} className="p-4 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#0A0E1A]">
+                        #{s.id} · {s.source || "Known Snippet"}
+                      </p>
+                      <p className="font-mono text-[11px] text-[#5A6478] truncate mt-1">
+                        {s.snippetText || s.snippetHash}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSnippet(s.id)}
+                      className="rounded-lg border border-gray-200 px-2.5 py-1 text-[11px] font-bold text-[#5A6478] hover:text-[#E5322D] shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { authApi } from "../services/api";
 
 const AuthContext = createContext(null);
@@ -88,7 +88,30 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = async (credentials) => {
+  // Re-hydrate authenticated user session from GET /auth/me on mount
+  useEffect(() => {
+    const activeToken = authApi.getToken();
+    if (!activeToken || isTokenExpired(activeToken)) return;
+    let active = true;
+    authApi
+      .getMe()
+      .then((freshUser) => {
+        if (!active || !freshUser) return;
+        const claims = parseJwt(activeToken);
+        const merged = {
+          ...freshUser,
+          role: normalizeRole(claims?.role || freshUser.role),
+        };
+        setUser(merged);
+        localStorage.setItem("kbz_user", JSON.stringify(merged));
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = useCallback(async (credentials) => {
     setLoading(true);
     try {
       const data = await authApi.login(credentials);
@@ -104,9 +127,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const register = async (userData) => {
+  const register = useCallback(async (userData) => {
     setLoading(true);
     try {
       const data = await authApi.register(userData);
@@ -122,21 +145,21 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     authApi.logout();
     setUser(null);
     setToken(null);
-  };
+  }, []);
 
-  const updateUserData = (updatedFields) => {
+  const updateUserData = useCallback((updatedFields) => {
     setUser((prev) => {
       const merged = { ...prev, ...updatedFields };
       localStorage.setItem("kbz_user", JSON.stringify(merged));
       return merged;
     });
-  };
+  }, []);
 
   const tokenExpired = token ? isTokenExpired(token) : true;
   const hasRefresh = !!localStorage.getItem("kbz_refresh_token");
@@ -152,41 +175,55 @@ export const AuthProvider = ({ children }) => {
     return saved !== null ? saved === "true" : true;
   });
 
-  const toggleAdminMode = () => {
+  const toggleAdminMode = useCallback(() => {
     setAdminModeState((prev) => {
       const next = !prev;
       localStorage.setItem("kbz_admin_mode", String(next));
       return next;
     });
-  };
+  }, []);
 
-  const setAdminMode = (val) => {
+  const setAdminMode = useCallback((val) => {
     setAdminModeState(val);
     localStorage.setItem("kbz_admin_mode", String(val));
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        role: currentRole,
-        isAdmin,
-        isUser,
-        adminMode: isAdmin && adminMode,
-        toggleAdminMode,
-        setAdminMode,
-        isAuthenticated,
-        loading,
-        login,
-        register,
-        logout,
-        updateUserData,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const contextValue = useMemo(
+    () => ({
+      user,
+      token,
+      role: currentRole,
+      isAdmin,
+      isUser,
+      adminMode: isAdmin && adminMode,
+      toggleAdminMode,
+      setAdminMode,
+      isAuthenticated,
+      loading,
+      login,
+      register,
+      logout,
+      updateUserData,
+    }),
+    [
+      user,
+      token,
+      currentRole,
+      isAdmin,
+      isUser,
+      adminMode,
+      toggleAdminMode,
+      setAdminMode,
+      isAuthenticated,
+      loading,
+      login,
+      register,
+      logout,
+      updateUserData,
+    ]
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

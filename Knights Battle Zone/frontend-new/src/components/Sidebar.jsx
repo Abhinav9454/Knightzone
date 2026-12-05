@@ -50,6 +50,7 @@ const candidateNavigation = [
       { name: "AI & Live Chat", path: "/chat", icon: Bot, accent: "#1ABC9C" },
       { name: "Quizzes", path: "/quizzes", icon: HelpCircle, accent: "#8E44AD" },
       { name: "Clubs & Guilds", path: "/clubs", icon: Users, accent: "#2980B9" },
+      { name: "Squads & Teams", path: "/teams", icon: ShieldCheck, accent: "#2563EB" },
       { name: "Contributions", path: "/contributions", icon: GitPullRequest, accent: "#2C3E50" },
     ],
   },

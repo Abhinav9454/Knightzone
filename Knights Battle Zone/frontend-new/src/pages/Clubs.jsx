@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   HeartHandshake,
   FileText,
+  HelpCircle,
 } from "lucide-react";
 import { clubsApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";

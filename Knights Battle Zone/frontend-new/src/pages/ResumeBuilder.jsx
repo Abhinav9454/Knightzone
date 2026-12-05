@@ -16,6 +16,7 @@ import {
   Layout,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { resumeApi } from "../services/api";
 
 const TEMPLATE_CATEGORIES = [
   "All Templates",
@@ -151,6 +152,9 @@ const createEmptyResume = (user) => ({
 
 export default function ResumeBuilder() {
   const { user } = useAuth();
+  const [backendAstScore, setBackendAstScore] = useState(null);
+  const [checkingAst, setCheckingAst] = useState(false);
+  const [astError, setAstError] = useState("");
 
   const [resume, setResume] = useState(() => {
     try {
@@ -219,6 +223,42 @@ export default function ResumeBuilder() {
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+  };
+
+  const handleBackendAstCheck = async () => {
+    const plainLines = [
+      resume.fullName,
+      resume.headline,
+      `${resume.email} | ${resume.phone} | ${resume.location}`,
+      resume.github,
+      resume.linkedin,
+      "SUMMARY",
+      resume.summary,
+      "EXPERIENCE",
+      ...(resume.experiences || []).flatMap((e) => [
+        `${e.role} at ${e.company} (${e.duration})`,
+        ...(e.bullets || []),
+      ]),
+      "PROJECTS",
+      ...(resume.projects || []).map((p) => `${p.name}: ${p.description} (${p.techStack})`),
+      "SKILLS",
+      resume.skills?.languages,
+      resume.skills?.frameworks,
+      resume.skills?.tools,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    try {
+      setCheckingAst(true);
+      setAstError("");
+      const res = await resumeApi.parseText(plainLines);
+      setBackendAstScore(res || null);
+    } catch (err) {
+      setAstError(err?.response?.data?.message || err?.message || "Server AST parser unavailable.");
+    } finally {
+      setCheckingAst(false);
+    }
   };
 
   const handleAddExperience = () => {
@@ -337,6 +377,20 @@ export default function ResumeBuilder() {
               <Printer size={15} /> Print / Save PDF
             </button>
 
+            <button
+              type="button"
+              onClick={handleBackendAstCheck}
+              disabled={checkingAst}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] disabled:opacity-50 transition"
+            >
+              <Sparkles size={14} className="text-[#E5322D]" />
+              {checkingAst
+                ? "Checking..."
+                : backendAstScore?.overallScore != null
+                ? `Backend AST: ${backendAstScore.overallScore}/100`
+                : "Server AST Score"}
+            </button>
+
             <Link
               to="/resume-strength"
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-bold text-[#065F46] hover:bg-emerald-100 transition"
@@ -345,6 +399,11 @@ export default function ResumeBuilder() {
             </Link>
           </div>
         </div>
+        {astError && (
+          <div className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs text-[#B91C1C]">
+            {astError}
+          </div>
+        )}
 
         {/* Template Selector Carousel / Bar */}
         <div className="mt-6 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 shadow-xs print:hidden">

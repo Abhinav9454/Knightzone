@@ -19,6 +19,7 @@ import {
   Plus,
 } from "lucide-react";
 import { chatApi, liveChatApi } from "../services/api";
+import { wsClient } from "../services/wsClient";
 import { useAuth } from "../context/AuthContext";
 
 const nowTimestamp = () => new Date().toISOString();
@@ -121,7 +122,7 @@ export default function LiveChatHub() {
             history.map((h, idx) => ({
               id: `hist-${idx}`,
               sender: h.sender === "user" ? "user" : "bot",
-              text: h.text,
+              text: h.text || h.message || "",
               timestamp: h.timestamp,
             }))
           );
@@ -132,9 +133,17 @@ export default function LiveChatHub() {
 
   const loadLiveMessages = useCallback(async (convId) => {
     try {
-      const msgs = await liveChatApi.getMessages(convId);
-      if (Array.isArray(msgs)) {
-        setLiveMessages(msgs);
+      const [msgs, conv] = await Promise.allSettled([
+        liveChatApi.getMessages(convId),
+        liveChatApi.getConversation(convId),
+      ]);
+      if (msgs.status === "fulfilled" && Array.isArray(msgs.value)) {
+        setLiveMessages(msgs.value);
+      }
+      if (conv.status === "fulfilled" && conv.value?.id) {
+        setActiveConversation((prev) =>
+          prev && prev.id === conv.value.id ? { ...prev, ...conv.value } : prev
+        );
       }
     } catch {}
   }, []);
@@ -164,16 +173,36 @@ export default function LiveChatHub() {
     }
   }, [activeChannel, isAuthenticated, loadConversations]);
 
-  // Auto polling for live conversation
+  // Real-time STOMP live chat updates with quiet fallback poll when socket is disconnected
   useEffect(() => {
-    if (activeChannel !== "live" || !activeConversation || activeConversation.status === "CLOSED") {
+    if (activeChannel !== "live" || !activeConversation?.id || activeConversation.status === "CLOSED") {
       return;
     }
-    const interval = setInterval(() => {
-      loadLiveMessages(activeConversation.id);
-    }, 3500);
-    return () => clearInterval(interval);
-  }, [activeChannel, activeConversation, loadLiveMessages]);
+    const conversationId = activeConversation.id;
+    const unsubscribe = wsClient.subscribe(`/topic/live-chat/${conversationId}`, (incoming) => {
+      if (!incoming || typeof incoming !== "object") return;
+      if (incoming.type === "TYPING") return;
+      if (incoming.status === "CLOSED") {
+        setActiveConversation((prev) => (prev ? { ...prev, status: "CLOSED" } : prev));
+        return;
+      }
+      if (incoming.id || incoming.message) {
+        setLiveMessages((prev) => {
+          if (incoming.id && prev.some((m) => m.id === incoming.id)) return prev;
+          return [...prev, incoming];
+        });
+      }
+    });
+    const backupInterval = setInterval(() => {
+      if (!wsClient.isConnected()) {
+        loadLiveMessages(conversationId);
+      }
+    }, 12000);
+    return () => {
+      unsubscribe();
+      clearInterval(backupInterval);
+    };
+  }, [activeChannel, activeConversation?.id, activeConversation?.status, loadLiveMessages]);
 
   // Send AI Message
   const handleSendAi = async (customText = null) => {
@@ -202,13 +231,14 @@ export default function LiveChatHub() {
           timestamp: res?.timestamp || new Date().toISOString(),
         },
       ]);
-    } catch {
+    } catch (err) {
       setAiMessages((prev) => [
         ...prev,
         {
           id: "bot-" + Date.now(),
           sender: "bot",
-          text: `⚡ **Knight AI:** Regarding "${textToSend}":\n- **Live Contests:** Strict full-screen anti-cheat enforced (>3 window blurs results in forfeit).\n- **Resume Auditor:** Live HR criteria with power verbs upgrade.\n- **Need human support?** Select **Live Staff Support Desk** from the left panel!`,
+          isError: true,
+          text: `Knight AI is currently unavailable (${err?.message || "request failed"}). Please try again or switch to Live Staff Support Desk.`,
           timestamp: new Date().toISOString(),
         },
       ]);
@@ -284,7 +314,10 @@ export default function LiveChatHub() {
         message: liveInput.trim(),
         messageType: "TEXT",
       });
-      setLiveMessages((prev) => [...prev, sent]);
+      setLiveMessages((prev) => {
+        if (sent?.id && prev.some((m) => m.id === sent.id)) return prev;
+        return [...prev, sent];
+      });
       setLiveInput("");
     } catch (err) {
       setHubError("Failed to send message: " + (err.response?.data?.message || err.message));
@@ -566,6 +599,8 @@ export default function LiveChatHub() {
                           className={`rounded-2xl p-4 text-xs leading-relaxed transition ${
                             msg.sender === "user"
                               ? "bg-[#E5322D] text-white font-medium rounded-br-none shadow-xs"
+                              : msg.isError
+                              ? "bg-red-50 text-red-700 border border-red-200 rounded-bl-none shadow-2xs"
                               : "bg-white text-[#0A0E1A] border border-gray-200 rounded-bl-none shadow-2xs"
                           }`}
                         >

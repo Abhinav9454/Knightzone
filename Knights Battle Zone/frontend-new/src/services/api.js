@@ -1,11 +1,166 @@
-import axios from "axios";
+import axios, { AxiosError } from "axios";
 
 const API = axios.create({
   baseURL: "/api",
+  timeout: 20000,
   headers: {
     "Content-Type": "application/json",
   },
 });
+
+// ============================================================================
+// GLOBAL IN-FLIGHT DEDUPLICATION + MAX-3-CALL ERROR RETRY & CIRCUIT GUARD
+// 1) Same endpoint+params+payload fires only ONCE while an identical request is in flight.
+// 2) On retryable error (network/timeout/408/429/5xx), retries with backoff up to 3 total calls.
+// 3) If an endpoint reaches 3 failed calls inside a 15s window, further automatic calls pause
+//    during cooldown instead of flooding the backend.
+// ============================================================================
+const MAX_TOTAL_ATTEMPTS = 3;
+const RETRY_DELAYS_MS = [350, 900];
+const FAILURE_WINDOW_MS = 15000;
+const FAILURE_COOLDOWN_MS = 15000;
+
+const inFlightRequests = new Map();
+const endpointFailures = new Map(); // key -> { count, firstAt, blockedUntil }
+
+const stableStringify = (val) => {
+  if (val == null) return "";
+  if (typeof val === "string") return val;
+  if (typeof FormData !== "undefined" && val instanceof FormData) return "__FORM_DATA__";
+  try {
+    if (Array.isArray(val)) return JSON.stringify(val);
+    if (typeof val === "object") {
+      const sorted = Object.keys(val)
+        .sort()
+        .reduce((acc, k) => {
+          acc[k] = val[k];
+          return acc;
+        }, {});
+      return JSON.stringify(sorted);
+    }
+    return String(val);
+  } catch {
+    return String(val);
+  }
+};
+
+const getEndpointKey = (config) => {
+  const method = String(config.method || "get").toUpperCase();
+  const url = String(config.url || "");
+  return `${method}:${url}`;
+};
+
+const getRequestKey = (config) => {
+  const method = String(config.method || "get").toUpperCase();
+  const url = String(config.url || "");
+  const params = stableStringify(config.params);
+  const data = stableStringify(config.data);
+  return `${method}:${url}?${params}#${data}`;
+};
+
+const isRetryableError = (error, method) => {
+  const status = error?.response?.status;
+  // Never retry auth expiration (handled by 401 refresh flow) or deterministic 4xx client errors
+  if (status && status < 500 && status !== 408 && status !== 429) {
+    return false;
+  }
+  const upper = String(method || "GET").toUpperCase();
+  // Safe idempotent methods retry on network, timeout, 408, 429, or 5xx.
+  // Non-idempotent POST/PATCH retry only on network/gateway failures before execution (no response or 502/503/504/429).
+  if (upper === "GET" || upper === "HEAD" || upper === "OPTIONS" || upper === "PUT" || upper === "DELETE") {
+    return true;
+  }
+  return !status || status === 502 || status === 503 || status === 504 || status === 429;
+};
+
+const recordFailure = (endpointKey) => {
+  const now = Date.now();
+  const existing = endpointFailures.get(endpointKey);
+  if (!existing || now - existing.firstAt > FAILURE_WINDOW_MS) {
+    endpointFailures.set(endpointKey, { count: 1, firstAt: now, blockedUntil: 0 });
+    return 1;
+  }
+  const nextCount = existing.count + 1;
+  const blockedUntil = nextCount >= MAX_TOTAL_ATTEMPTS ? now + FAILURE_COOLDOWN_MS : existing.blockedUntil;
+  endpointFailures.set(endpointKey, {
+    count: nextCount,
+    firstAt: existing.firstAt,
+    blockedUntil,
+  });
+  return nextCount;
+};
+
+const clearFailure = (endpointKey) => {
+  endpointFailures.delete(endpointKey);
+};
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const defaultAdapter = axios.getAdapter(API.defaults.adapter);
+
+API.defaults.adapter = async (config) => {
+  const isMultipart = typeof FormData !== "undefined" && config.data instanceof FormData;
+  const bypassGuard = Boolean(config.bypassGuard || config._retry);
+  const endpointKey = getEndpointKey(config);
+  const requestKey = getRequestKey(config);
+
+  if (!bypassGuard) {
+    const failureState = endpointFailures.get(endpointKey);
+    if (failureState && failureState.blockedUntil > Date.now()) {
+      throw new AxiosError(
+        `Request paused after ${MAX_TOTAL_ATTEMPTS} failed attempts. Please wait a moment and try again.`,
+        "ERR_API_RETRY_LIMIT_REACHED",
+        config
+      );
+    }
+  }
+
+  // Deduplicate simultaneous calls while the same request is still awaiting a reply
+  if (!config.skipDedupe && !isMultipart && !config._retry && inFlightRequests.has(requestKey)) {
+    const res = await inFlightRequests.get(requestKey);
+    return { ...res };
+  }
+
+  const executeWithRetry = async () => {
+    let lastError;
+    const maxAttempts = config.maxAttempts ?? MAX_TOTAL_ATTEMPTS;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await defaultAdapter(config);
+        clearFailure(endpointKey);
+        return res;
+      } catch (err) {
+        lastError = err;
+        const shouldRetry = attempt < maxAttempts && isRetryableError(err, config.method);
+        const upperMethod = String(config.method || "GET").toUpperCase();
+        const status = err?.response?.status;
+        const isClientValidation = status && status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (upperMethod === "GET" || !isClientValidation) {
+          recordFailure(endpointKey);
+        }
+        if (!shouldRetry) {
+          throw err;
+        }
+        const delay = RETRY_DELAYS_MS[attempt - 1] ?? 1000;
+        await sleepMs(delay);
+      }
+    }
+    throw lastError;
+  };
+
+  if (config.skipDedupe || isMultipart || config._retry) {
+    return executeWithRetry();
+  }
+
+  const pendingPromise = executeWithRetry().finally(() => {
+    inFlightRequests.delete(requestKey);
+  });
+  inFlightRequests.set(requestKey, pendingPromise);
+
+  const res = await pendingPromise;
+  return { ...res };
+};
 
 // Attach Authorization token to requests
 API.interceptors.request.use(
@@ -146,6 +301,33 @@ export const authApi = {
   },
 
   getToken: () => localStorage.getItem("kbz_token"),
+
+  forgotPassword: async (email) => {
+    const response = await API.post("/auth/forgot-password", { email });
+    return response.data;
+  },
+
+  resetPassword: async ({ token, newPassword }) => {
+    const response = await API.post("/auth/reset-password", { token, newPassword });
+    return response.data;
+  },
+
+  getMe: async () => {
+    const response = await API.get("/auth/me");
+    return response.data;
+  },
+
+  googleLogin: async (idToken) => {
+    const response = await API.post("/auth/google", { idToken });
+    if (response.data?.token) {
+      localStorage.setItem("kbz_token", response.data.token);
+      if (response.data?.refreshToken) {
+        localStorage.setItem("kbz_refresh_token", response.data.refreshToken);
+      }
+      localStorage.setItem("kbz_user", JSON.stringify(response.data.user || {}));
+    }
+    return response.data;
+  },
 };
 
 export const problemsApi = {
@@ -159,6 +341,11 @@ export const problemsApi = {
 
   getProblem: async (id) => {
     const response = await API.get(`/problems/problem-set/${id}`);
+    return response.data;
+  },
+
+  getMeta: async () => {
+    const response = await API.get("/problems/problem-set/meta");
     return response.data;
   },
 };
@@ -280,6 +467,56 @@ export const duelsApi = {
 
   getInsights: async (duelId) => {
     const response = await API.get(`/duels/${duelId}/insights`);
+    return response.data;
+  },
+
+  getAchievements: async () => {
+    const response = await API.get("/duels/achievements");
+    return response.data;
+  },
+
+  getUserAchievements: async (userId) => {
+    const response = await API.get(`/duels/users/${userId}/achievements`);
+    return response.data;
+  },
+
+  getAdvancedLeaderboard: async (limit = 20) => {
+    const response = await API.get("/duels/advanced/leaderboard", { params: { limit } });
+    return response.data;
+  },
+
+  getMatchQuality: async (params = {}) => {
+    const response = await API.get("/duels/advanced/match-quality", { params });
+    return response.data;
+  },
+
+  getFairPlaySummary: async () => {
+    const response = await API.get("/duels/fairplay/summary");
+    return response.data;
+  },
+
+  getFairPlayFlags: async (duelId) => {
+    const response = await API.get("/duels/fairplay/flags", { params: { duelId } });
+    return response.data;
+  },
+
+  getGameBySlug: async (slug) => {
+    const response = await API.get(`/duels/games/${encodeURIComponent(slug)}`);
+    return response.data;
+  },
+
+  getIntegrationStats: async (platform, username) => {
+    const response = await API.get(`/duels/integrations/${encodeURIComponent(platform)}/${encodeURIComponent(username)}`);
+    return response.data;
+  },
+
+  reportFairPlay: async (data) => {
+    const response = await API.post("/duels/fairplay/report", data);
+    return response.data;
+  },
+
+  getPlatformAnalytics: async () => {
+    const response = await API.get("/duels/analytics/platform");
     return response.data;
   },
 };
@@ -410,8 +647,37 @@ export const mockInterviewApi = {
     return response.data;
   },
 
+  recordMasterySession: async ({ trackId, interviewId, sessionScore }) => {
+    const response = await API.post("/interviews/mastery/progress/session", {
+      trackId,
+      interviewId,
+      sessionScore,
+    });
+    return response.data;
+  },
+
   getUserAnalytics: async (userId) => {
     const response = await API.get(`/analytics/user/${userId}`);
+    return response.data;
+  },
+
+  createQuestion: async (data) => {
+    const response = await API.post("/questions", data);
+    return response.data;
+  },
+
+  updateQuestion: async (id, data) => {
+    const response = await API.put(`/questions/${id}`, data);
+    return response.data;
+  },
+
+  deleteQuestion: async (id) => {
+    const response = await API.delete(`/questions/${id}`);
+    return response.data;
+  },
+
+  getOverallAnalytics: async () => {
+    const response = await API.get("/analytics/overall");
     return response.data;
   },
 };
@@ -445,6 +711,11 @@ export const teamsApi = {
     const response = await API.post("/teams", data);
     return response.data;
   },
+
+  invite: async (teamId, userId) => {
+    const response = await API.post(`/teams/${teamId}/invite`, { userId });
+    return response.data;
+  },
 };
 
 export const hintsApi = {
@@ -452,6 +723,11 @@ export const hintsApi = {
     const response = await API.get(`/hints/problem/${problemId}`, {
       params: { userId },
     });
+    return response.data;
+  },
+
+  getForUser: async (userId) => {
+    const response = await API.get(`/hints/user/${userId}`);
     return response.data;
   },
 };
@@ -520,6 +796,36 @@ export const adminApi = {
 
   getUsers: async () => {
     const response = await API.get("/users");
+    return response.data;
+  },
+
+  getKnownSnippets: async () => {
+    const response = await API.get("/admin/known-snippets");
+    return response.data;
+  },
+
+  addKnownSnippet: async ({ snippetText, source }) => {
+    const response = await API.post("/admin/known-snippets", { snippetText, source });
+    return response.data;
+  },
+
+  deleteKnownSnippet: async (id) => {
+    const response = await API.delete(`/admin/known-snippets/${id}`);
+    return response.data;
+  },
+
+  listManualReviewFlags: async (status) => {
+    const response = await API.get("/admin/review-flags", { params: status ? { status } : {} });
+    return response.data;
+  },
+
+  createManualReviewFlag: async ({ submissionId, reason }) => {
+    const response = await API.post("/admin/review-flags", { submissionId, reason });
+    return response.data;
+  },
+
+  deleteManualReviewFlag: async (id) => {
+    const response = await API.delete(`/admin/review-flags/${id}`);
     return response.data;
   },
 
@@ -718,6 +1024,21 @@ export const clubsApi = {
     const response = await API.post(`/clubs/${id}/messages`, data);
     return response.data;
   },
+
+  deletePost: async (id, postId) => {
+    const response = await API.delete(`/clubs/${id}/posts/${postId}`);
+    return response.data;
+  },
+
+  deleteMessage: async (id, messageId) => {
+    const response = await API.delete(`/clubs/${id}/messages/${messageId}`);
+    return response.data;
+  },
+
+  muteMember: async (id, memberUserId, minutes = 60) => {
+    const response = await API.post(`/clubs/${id}/members/${memberUserId}/mute`, { minutes });
+    return response.data;
+  },
 };
 
 export const jobsApi = {
@@ -753,6 +1074,16 @@ export const profileApi = {
     return response.data;
   },
 
+  getByUsername: async (username) => {
+    const response = await API.get(`/users/profile/${encodeURIComponent(username)}`);
+    return response.data;
+  },
+
+  getLeaderboard: async () => {
+    const response = await API.get("/users/leaderboard");
+    return response.data;
+  },
+
   getPeers: async () => {
     const response = await API.get("/users/peers");
     return response.data;
@@ -780,6 +1111,13 @@ export const profileApi = {
     return response.data;
   },
 
+  deleteAccount: async (confirmText = "DELETE") => {
+    const response = await API.delete("/users/account", {
+      data: { confirmText },
+    });
+    return response.data;
+  },
+
   getSettings: async () => {
     const response = await API.get("/users/settings");
     return response.data;
@@ -799,6 +1137,11 @@ export const profileApi = {
     const response = await API.get("/users/activity");
     return response.data;
   },
+
+  getRatingHistory: async (userId) => {
+    const response = await API.get(`/users/${userId}/rating-history`);
+    return response.data;
+  },
 };
 
 export const notificationsApi = {
@@ -814,6 +1157,14 @@ export const notificationsApi = {
 
   getUnreadCount: async (userId) => {
     const response = await API.get("/placement/notifications/unread-count", { params: { userId } });
+    return response.data;
+  },
+
+  markRead: async (notificationId = null, userId = null) => {
+    const params = {};
+    if (notificationId != null) params.notificationId = notificationId;
+    if (userId != null) params.userId = userId;
+    const response = await API.post("/placement/notifications/mark-read", null, { params });
     return response.data;
   },
 };
@@ -1091,10 +1442,134 @@ export const trackerApi = {
     return response.data;
   },
 
+  getWeeklyInsights: async () => {
+    const response = await API.get("/tracker/insights/weekly");
+    return response.data;
+  },
+
   getSkillGap: async (targetRole = "SDE") => {
     const response = await API.get("/tracker/insights/skill-gap", {
       params: { targetRole, useAi: false },
     });
+    return response.data;
+  },
+
+  getReport: async () => {
+    const response = await API.get("/tracker/report");
+    return response.data;
+  },
+};
+
+export const adaptiveApi = {
+  recommendProblem: async (userId) => {
+    const response = await API.get("/adaptive/problems/recommend", { params: { userId } });
+    return response.data;
+  },
+
+  getUserSkill: async (userId) => {
+    const response = await API.get(`/adaptive/skill/${userId}`);
+    return response.data;
+  },
+
+  getSkillHistory: async (userId, limit = 10) => {
+    const response = await API.get(`/adaptive/skill/${userId}/history`, { params: { limit } });
+    return response.data;
+  },
+
+  updateSkill: async (userId, problemId, solved) => {
+    const response = await API.post("/adaptive/skill/update", null, {
+      params: { userId, problemId, solved },
+    });
+    return response.data;
+  },
+};
+
+export const shadowRankingsApi = {
+  getLeaderboard: async (contestId) => {
+    const response = await API.get(`/contests/${contestId}/shadow-rankings`);
+    return response.data;
+  },
+
+  getMyRank: async (contestId, userId) => {
+    const response = await API.get(`/contests/${contestId}/shadow-rankings/users/${userId}/shadow-rank`);
+    return response.data;
+  },
+
+  compute: async (contestId) => {
+    const response = await API.post(`/contests/${contestId}/shadow-rankings/compute`);
+    return response.data;
+  },
+};
+
+export const placementPortalApi = {
+  getStudentDashboard: async () => {
+    const response = await API.get("/placement/student/dashboard");
+    return response.data;
+  },
+
+  getStudentJobs: async () => {
+    const response = await API.get("/placement/student/jobs");
+    return response.data;
+  },
+
+  getStudentApplications: async () => {
+    const response = await API.get("/placement/student/applications");
+    return response.data;
+  },
+
+  getCompanyDashboard: async () => {
+    const response = await API.get("/placement/company/dashboard");
+    return response.data;
+  },
+
+  getTpoDashboard: async () => {
+    const response = await API.get("/placement/tpo/dashboard");
+    return response.data;
+  },
+
+  getTestsByJob: async (jobId) => {
+    const response = await API.get("/placement/tests", { params: { jobId } });
+    return response.data;
+  },
+
+  scheduleTest: async (testPayload) => {
+    const response = await API.post("/placement/tests", testPayload);
+    return response.data;
+  },
+
+  getPlacementDashboard: async () => {
+    const response = await API.get("/placement/dashboard");
+    return response.data;
+  },
+
+  getUserPlacementReadiness: async (userId, companyId) => {
+    const response = await API.get(`/users/${userId}/placement-readiness`, {
+      params: { companyId },
+    });
+    return response.data;
+  },
+};
+
+export const votesApi = {
+  vote: async ({ targetType, targetId, value }) => {
+    const response = await API.post("/votes", { targetType, targetId, value });
+    return response.data;
+  },
+
+  getNet: async (targetType, targetId) => {
+    const response = await API.get(`/votes/${encodeURIComponent(targetType)}/${targetId}`);
+    return response.data;
+  },
+};
+
+export const healthApi = {
+  getBasic: async () => {
+    const response = await API.get("/health");
+    return response.data;
+  },
+
+  getDetails: async () => {
+    const response = await API.get("/health/details");
     return response.data;
   },
 };

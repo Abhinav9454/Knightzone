@@ -25,7 +25,8 @@ import {
   Key,
   ShieldCheck,
 } from "lucide-react";
-import { duelsApi, submissionsApi, problemsApi } from "../services/api";
+import { duelsApi, submissionsApi, problemsApi, profileApi } from "../services/api";
+import { wsClient } from "../services/wsClient";
 import { useAuth } from "../context/AuthContext";
 import { VersusClash, TrophyIllustration } from "../components/svg";
 
@@ -135,12 +136,36 @@ export default function Arena() {
   const [customRoomTopic, setCustomRoomTopic] = useState("ALL");
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [joinRoomCodeInput, setJoinRoomCodeInput] = useState("");
+  const [roomPreview, setRoomPreview] = useState(null);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [isJoiningRoom, setIsJoiningRoom] = useState(false);
   const [roomError, setRoomError] = useState("");
   const [createdRoom, setCreatedRoom] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Duel Invites, Peers Picker, Fairplay, Achievements & Analytics
+  const [peers, setPeers] = useState([]);
+  const [selectedPeerId, setSelectedPeerId] = useState("");
+  const [duelGames, setDuelGames] = useState([]);
+  const [duelAchievements, setDuelAchievements] = useState([]);
+  const [advancedLeaderboard, setAdvancedLeaderboard] = useState([]);
+  const [fairPlaySummary, setFairPlaySummary] = useState(null);
+  const [matchQuality, setMatchQuality] = useState(null);
+  const [fairPlayFlagsDuel, setFairPlayFlagsDuel] = useState(null);
+  const [fairPlayFlagsList, setFairPlayFlagsList] = useState([]);
+  const [loadingFlags, setLoadingFlags] = useState(false);
+  const [selectedGameDetail, setSelectedGameDetail] = useState(null);
+  const [integrationPlatform, setIntegrationPlatform] = useState("github");
+  const [integrationUsername, setIntegrationUsername] = useState("");
+  const [integrationStats, setIntegrationStats] = useState(null);
+  const [integrationError, setIntegrationError] = useState("");
+  const [loadingIntegration, setLoadingIntegration] = useState(false);
+  const [platformAnalytics, setPlatformAnalytics] = useState(null);
+  const [reportingDuel, setReportingDuel] = useState(null);
+  const [reportReason, setReportReason] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [arenaNotice, setArenaNotice] = useState("");
 
   const handleOpenReplay = async (duel) => {
     setSelectedDuelForReplay(duel);
@@ -219,10 +244,31 @@ export default function Arena() {
     }
   }, []);
 
+  const userId = user?.id;
+
+  const loadArenaExtras = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const [gamesRes, achRes, advRes, fpRes, statsRes, peersRes] = await Promise.allSettled([
+      duelsApi.getGames(),
+      userId ? duelsApi.getUserAchievements(userId) : duelsApi.getAchievements(),
+      duelsApi.getAdvancedLeaderboard(15),
+      duelsApi.getFairPlaySummary(),
+      duelsApi.getPlatformAnalytics(),
+      profileApi.getPeers(),
+    ]);
+    if (gamesRes.status === "fulfilled" && Array.isArray(gamesRes.value)) setDuelGames(gamesRes.value);
+    if (achRes.status === "fulfilled" && Array.isArray(achRes.value)) setDuelAchievements(achRes.value);
+    if (advRes.status === "fulfilled" && Array.isArray(advRes.value)) setAdvancedLeaderboard(advRes.value);
+    if (fpRes.status === "fulfilled" && fpRes.value) setFairPlaySummary(fpRes.value);
+    if (statsRes.status === "fulfilled" && statsRes.value) setPlatformAnalytics(statsRes.value);
+    if (peersRes.status === "fulfilled" && Array.isArray(peersRes.value)) setPeers(peersRes.value);
+  }, [isAuthenticated, userId]);
+
   useEffect(() => {
     const t = setTimeout(() => {
       loadPastDuels();
       loadLeaderboard();
+      loadArenaExtras();
 
       // Check if URL has ?room=XXXXXX to auto-open join room dialog
       const roomParam = searchParams.get("room");
@@ -232,14 +278,55 @@ export default function Arena() {
       }
     }, 0);
 
+    const unsubLeaderboard = isAuthenticated
+      ? wsClient.subscribe("/topic/leaderboard/updates", () => {
+          loadLeaderboard();
+        })
+      : () => {};
+
     return () => {
       clearTimeout(t);
+      unsubLeaderboard();
       clearAllTimers();
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => {});
       }
     };
-  }, [isAuthenticated, searchParams, loadPastDuels, loadLeaderboard, clearAllTimers]);
+  }, [isAuthenticated, searchParams, loadPastDuels, loadLeaderboard, loadArenaExtras, clearAllTimers]);
+
+  // Matchmaking Queue Quality Preview
+  useEffect(() => {
+    if (!isAuthenticated || matchState !== "LOBBY") return;
+    let active = true;
+    duelsApi
+      .getMatchQuality({
+        mode: selectedFormat.category,
+        difficulty: selectedFormat.difficulty,
+        durationSeconds: selectedFormat.duration * 60,
+      })
+      .then((res) => {
+        if (active && res) setMatchQuality(res);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, matchState, selectedFormat]);
+
+  // FairPlay Flags Inspector
+  const handleInspectFairPlayFlags = async (duel) => {
+    setFairPlayFlagsDuel(duel);
+    setLoadingFlags(true);
+    try {
+      const flags = await duelsApi.getFairPlayFlags(duel.id);
+      setFairPlayFlagsList(Array.isArray(flags) ? flags : []);
+    } catch (err) {
+      console.warn("Fairplay flags load error:", err);
+      setFairPlayFlagsList([]);
+    } finally {
+      setLoadingFlags(false);
+    }
+  };
 
   // Anti-Cheat Proctoring Listener during live battle
   useEffect(() => {
@@ -512,7 +599,13 @@ export default function Arena() {
         }, 2500);
       }
     } catch (err) {
-      console.warn("Backend matchmaking issue, queueing practice match:", err);
+      if (queueIntervalRef.current) clearInterval(queueIntervalRef.current);
+      if (queuePollRef.current) clearInterval(queuePollRef.current);
+      setMatchState("LOBBY");
+      setArenaError(
+        err?.response?.data?.message ||
+          "Unable to reach matchmaking server. Please retry or use Spar with Practice Bot."
+      );
     }
   };
 
@@ -533,6 +626,98 @@ export default function Arena() {
       college: "Automated Practice",
       isBot: true,
     });
+  };
+
+  const handleAcceptInvite = async (duel) => {
+    try {
+      const accepted = await duelsApi.accept(duel.id);
+      setActiveDuelId(accepted?.id || duel.id);
+      setDuelSummary(accepted || duel);
+      setIsBotMatch(false);
+      await loadPastDuels();
+      await handleOpponentMatched({
+        name: accepted?.challengerName || duel.challengerName || "Challenger",
+        rating: accepted?.player1RatingBefore ?? "—",
+        avatar: (accepted?.challengerName || "CH").slice(0, 2).toUpperCase(),
+        college: "Direct Challenge",
+        isBot: false,
+        problemId: accepted?.problemId || duel.problemId,
+        duelId: accepted?.id || duel.id,
+        durationSeconds: accepted?.durationSeconds || duel.durationSeconds,
+      });
+    } catch (err) {
+      setArenaError(err?.response?.data?.message || "Failed to accept duel invite.");
+    }
+  };
+
+  const handleDeclineInvite = async (duelId) => {
+    try {
+      await duelsApi.decline(duelId);
+      setArenaNotice(`Duel #${duelId} declined.`);
+      await loadPastDuels();
+    } catch (err) {
+      setArenaError(err?.response?.data?.message || "Failed to decline duel invite.");
+    }
+  };
+
+  const handleLookupRoomPreview = async (code) => {
+    const clean = (code || "").trim().toUpperCase();
+    if (!isAuthenticated || clean.length < 4) {
+      setRoomPreview(null);
+      return;
+    }
+    try {
+      const info = await duelsApi.getRoomByCode(clean);
+      setRoomPreview(info || null);
+    } catch {
+      setRoomPreview(null);
+    }
+  };
+
+  const handleChallengePeer = async () => {
+    if (!selectedPeerId) return;
+    const peer = peers.find((p) => String(p.id) === String(selectedPeerId));
+    try {
+      const created = await duelsApi.challenge({
+        opponentId: Number(selectedPeerId),
+        mode: selectedFormat.category,
+        difficulty: selectedFormat.difficulty,
+        durationSeconds: selectedFormat.duration * 60,
+      });
+      setArenaNotice(
+        `Challenge sent to ${peer?.name || "Knight #" + selectedPeerId} (Duel #${created?.id}).`
+      );
+      setSelectedPeerId("");
+      loadPastDuels();
+    } catch (err) {
+      setArenaError(err?.response?.data?.message || "Failed to send peer challenge.");
+    }
+  };
+
+  const handleSubmitFairPlayReport = async (e) => {
+    e.preventDefault();
+    if (!reportingDuel || !reportReason.trim()) return;
+    const reportedUserId =
+      Number(reportingDuel.challengerId) === Number(user?.id)
+        ? reportingDuel.opponentId
+        : reportingDuel.challengerId;
+    if (!reportedUserId) return;
+    try {
+      setReportSubmitting(true);
+      await duelsApi.reportFairPlay({
+        duelId: reportingDuel.id,
+        reportedUserId,
+        reason: reportReason.trim(),
+      });
+      setArenaNotice(`Fair-play report submitted for Duel #${reportingDuel.id}.`);
+      setReportingDuel(null);
+      setReportReason("");
+      loadArenaExtras();
+    } catch (err) {
+      setArenaError(err?.response?.data?.message || "Could not submit fair-play report.");
+    } finally {
+      setReportSubmitting(false);
+    }
   };
 
   // Launch a direct duel challenge triggered from leaderboard or profile
@@ -1197,12 +1382,19 @@ export default function Arena() {
                     autoFocus
                     value={joinRoomCodeInput}
                     onChange={(e) => {
-                      setJoinRoomCodeInput(e.target.value.toUpperCase());
+                      const val = e.target.value.toUpperCase();
+                      setJoinRoomCodeInput(val);
                       setRoomError("");
+                      handleLookupRoomPreview(val);
                     }}
                     placeholder="e.g. 849201"
                     className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-center font-mono text-2xl font-extrabold tracking-widest text-[#E5322D] uppercase placeholder:text-[#94A3B8] focus:border-[#E5322D] focus:bg-white focus:outline-none"
                   />
+                  {roomPreview && (
+                    <div className="mt-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-[11px] font-semibold text-[#065F46]">
+                      Room by {roomPreview.challengerName || "Host"} · {roomPreview.difficulty || "MEDIUM"} · {Math.round((roomPreview.durationSeconds || 900) / 60)}m
+                    </div>
+                  )}
                 </div>
 
                 {roomError && (
@@ -1634,6 +1826,68 @@ export default function Arena() {
         ) : (
           /* LOBBY */
           <>
+            {arenaNotice && (
+              <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#065F46]">
+                <span>{arenaNotice}</span>
+                <button type="button" onClick={() => setArenaNotice("")} className="font-bold hover:underline">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Incoming Duel Invitations */}
+            {isAuthenticated &&
+              myDuels.filter(
+                (d) =>
+                  d.status === "PENDING" &&
+                  Number(d.opponentId) === Number(user?.id)
+              ).length > 0 && (
+                <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#B45309]">
+                    <Swords size={14} /> Incoming Duel Invites
+                  </div>
+                  <div className="space-y-2.5">
+                    {myDuels
+                      .filter(
+                        (d) =>
+                          d.status === "PENDING" &&
+                          Number(d.opponentId) === Number(user?.id)
+                      )
+                      .map((invite) => (
+                        <div
+                          key={invite.id}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-4 py-3"
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-[#0A0E1A]">
+                              {invite.challengerName || `Knight #${invite.challengerId}`} challenged you!
+                            </p>
+                            <p className="text-[11px] text-[#5A6478]">
+                              {invite.mode || "CODING"} · {invite.difficulty || "MEDIUM"} · {Math.round((invite.durationSeconds || 900) / 60)} mins
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleAcceptInvite(invite)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] transition"
+                            >
+                              <Check size={13} /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeclineInvite(invite.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5A6478] hover:text-[#E5322D] transition"
+                            >
+                              <X size={13} /> Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
             {challengeTarget && (
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
@@ -1744,6 +1998,31 @@ export default function Arena() {
                       Join Code
                     </button>
                   </div>
+
+                  {isAuthenticated && peers.length > 0 && (
+                    <div className="mt-3 flex w-full gap-2">
+                      <select
+                        value={selectedPeerId}
+                        onChange={(e) => setSelectedPeerId(e.target.value)}
+                        className="flex-1 min-w-0 rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:outline-none"
+                      >
+                        <option value="">Challenge a Knight...</option>
+                        {peers.map((peer) => (
+                          <option key={peer.id} value={peer.id}>
+                            {peer.name || peer.username} ({peer.rating || 1200} Elo)
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!selectedPeerId}
+                        onClick={handleChallengePeer}
+                        className="rounded-xl bg-[#0A0E1A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#E5322D] disabled:opacity-40 transition shrink-0"
+                      >
+                        Send
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </motion.header>
@@ -1756,6 +2035,13 @@ export default function Arena() {
                 </h3>
                 <span className="text-xs text-[#5A6478]">
                   Selected: <span className="font-semibold text-[#E5322D]">{selectedFormat.title}</span>
+                  {matchQuality && (
+                    <span className="ml-2 inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-mono text-[#0A0E1A]">
+                      Pool {matchQuality.queuePoolSize ?? 0} · Wait ~{matchQuality.estimatedWaitSeconds ?? 0}s · Gap ±
+                      {matchQuality.recommendedRatingGap ?? 150}
+                      {matchQuality.rankDecayRisk ? " · Risk" : ""}
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -1903,6 +2189,19 @@ export default function Arena() {
                     <Medal size={14} />
                     Arena Champions
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("insights")}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+                      activeTab === "insights"
+                        ? "bg-[#E5322D] text-white"
+                        : "text-[#5A6478] hover:text-[#0A0E1A]"
+                    }`}
+                  >
+                    <ShieldCheck size={14} />
+                    Achievements &amp; Insights
+                  </button>
                 </div>
 
                 <button
@@ -1910,6 +2209,7 @@ export default function Arena() {
                   onClick={() => {
                     loadPastDuels();
                     loadLeaderboard();
+                    loadArenaExtras();
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A6478] hover:text-[#E5322D] transition"
                 >
@@ -1934,6 +2234,7 @@ export default function Arena() {
                             <th className="py-3.5 px-4 text-center">Status</th>
                             <th className="py-3.5 px-4 text-center">Problem</th>
                             <th className="py-3.5 px-4 text-center">Replay</th>
+                            <th className="py-3.5 px-4 text-center">Fairplay</th>
                             <th className="py-3.5 px-4 text-right">Outcome</th>
                           </tr>
                         </thead>
@@ -1963,6 +2264,24 @@ export default function Arena() {
                                     <Play size={11} /> Watch Replay
                                   </button>
                                 </td>
+                                <td className="py-3.5 px-4 text-center">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInspectFairPlayFlags(duel)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0A0E1A] hover:border-[#0A0E1A] transition"
+                                    >
+                                      Flags
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setReportingDuel(duel)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5A6478] hover:border-[#E5322D] hover:text-[#E5322D] transition"
+                                    >
+                                      <Shield size={11} /> Report
+                                    </button>
+                                  </div>
+                                </td>
                                 <td className="py-3.5 px-4 text-right font-bold">
                                   <span
                                     className={
@@ -1984,7 +2303,7 @@ export default function Arena() {
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : activeTab === "leaderboard" ? (
                 <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden shadow-2xs">
                   {loadingLeaderboard ? (
                     <div className="p-8 text-center text-xs flex items-center justify-center gap-2 text-[#5A6478]">
@@ -2027,11 +2346,261 @@ export default function Arena() {
                     </div>
                   )}
                 </div>
+              ) : (
+                <div className="space-y-6">
+                  {platformAnalytics && (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                        <span className="text-[10px] font-mono uppercase text-[#5A6478]">Total Duels</span>
+                        <p className="font-heading text-2xl font-extrabold text-[#0A0E1A]">
+                          {platformAnalytics.engagement?.totalDuels ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                        <span className="text-[10px] font-mono uppercase text-[#5A6478]">Completed</span>
+                        <p className="font-heading text-2xl font-extrabold text-[#059669]">
+                          {platformAnalytics.engagement?.completedDuels ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                        <span className="text-[10px] font-mono uppercase text-[#5A6478]">Weekly Active</span>
+                        <p className="font-heading text-2xl font-extrabold text-[#0A0E1A]">
+                          {platformAnalytics.retention?.wau ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+                        <span className="text-[10px] font-mono uppercase text-[#5A6478]">Fair-Play Flags</span>
+                        <p className="font-heading text-2xl font-extrabold text-[#D97706]">
+                          {fairPlaySummary?.openFlagsAgainstUser ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {duelGames.length > 0 && (
+                    <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3">
+                      <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                        Available Arena Game Modes
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {duelGames.map((g) => (
+                          <button
+                            key={g.slug}
+                            type="button"
+                            onClick={() =>
+                              duelsApi
+                                .getGameBySlug(g.slug)
+                                .then((detail) => setSelectedGameDetail(detail))
+                                .catch(() => setSelectedGameDetail(g))
+                            }
+                            className={`text-left rounded-xl border p-3.5 transition ${
+                              selectedGameDetail?.slug === g.slug
+                                ? "border-[#E5322D] bg-[#FEF2F2]/50"
+                                : "border-[#E5E7EB] bg-[#F8FAFC] hover:border-[#E5322D]/60"
+                            }`}
+                          >
+                            <p className="text-xs font-bold text-[#0A0E1A]">{g.name}</p>
+                            <p className="text-[11px] text-[#5A6478] mt-1">{g.description}</p>
+                          </button>
+                        ))}
+                      </div>
+                      {selectedGameDetail && (
+                        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2]/40 p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <strong className="text-[#0A0E1A]">{selectedGameDetail.name}</strong>
+                            <span className="ml-2 text-[#5A6478]">
+                              Difficulties:{" "}
+                              {Array.isArray(selectedGameDetail.difficultyLevels)
+                                ? selectedGameDetail.difficultyLevels.join(", ")
+                                : "EASY, MEDIUM, HARD"}
+                            </span>
+                          </div>
+                          <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#065F46]">
+                            {selectedGameDetail.active !== false ? "ACTIVE" : "INACTIVE"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* External Arena Integration Lookup */}
+                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3">
+                    <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                      External Knight Profile Widget Lookup
+                    </h4>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!integrationUsername.trim()) return;
+                        setLoadingIntegration(true);
+                        setIntegrationError("");
+                        try {
+                          const res = await duelsApi.getIntegrationStats(
+                            integrationPlatform,
+                            integrationUsername.trim()
+                          );
+                          setIntegrationStats(res);
+                        } catch (err) {
+                          setIntegrationStats(null);
+                          setIntegrationError(
+                            err?.response?.data?.message || err?.message || "Knight handle not found."
+                          );
+                        } finally {
+                          setLoadingIntegration(false);
+                        }
+                      }}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <select
+                        value={integrationPlatform}
+                        onChange={(e) => setIntegrationPlatform(e.target.value)}
+                        className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-semibold text-[#0A0E1A]"
+                      >
+                        <option value="github">GitHub</option>
+                        <option value="discord">Discord</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={integrationUsername}
+                        onChange={(e) => setIntegrationUsername(e.target.value)}
+                        placeholder="Enter username or Knight handle..."
+                        className="flex-1 min-w-[180px] rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-xs text-[#0A0E1A]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={loadingIntegration || !integrationUsername.trim()}
+                        className="rounded-xl bg-[#0A0E1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E5322D] disabled:opacity-50 transition"
+                      >
+                        {loadingIntegration ? "Checking..." : "Lookup"}
+                      </button>
+                    </form>
+                    {integrationError && (
+                      <p className="text-xs text-[#B91C1C]">{integrationError}</p>
+                    )}
+                    {integrationStats && (
+                      <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-[#0A0E1A]">
+                            {integrationStats.username} ({integrationStats.platform})
+                          </p>
+                          <p className="text-[#5A6478]">{integrationStats.summary}</p>
+                        </div>
+                        <div className="font-mono font-bold text-[#059669]">
+                          {integrationStats.rating ?? 1200} Elo · {integrationStats.wins ?? 0}W/
+                          {integrationStats.losses ?? 0}L
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {duelAchievements.length > 0 && (
+                    <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5">
+                      <h4 className="font-heading text-sm font-bold text-[#0A0E1A] mb-3">
+                        1v1 Duel Achievements
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {duelAchievements.map((ach) => (
+                          <div
+                            key={ach.code}
+                            className={`rounded-xl border p-3.5 ${
+                              ach.earned
+                                ? "border-[#A7F3D0] bg-[#ECFDF5]"
+                                : "border-[#E5E7EB] bg-[#F8FAFC] opacity-80"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#0A0E1A]">{ach.name}</span>
+                              <span className="text-[10px] font-mono font-bold uppercase text-[#059669]">
+                                {ach.earned ? "Earned" : "Locked"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#5A6478] mt-1">{ach.description}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {advancedLeaderboard.length > 0 && (
+                    <div className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden">
+                      <div className="border-b border-[#E5E7EB] px-5 py-3.5">
+                        <h4 className="font-heading text-sm font-bold text-[#0A0E1A]">
+                          Advanced Skill-Tier Standings
+                        </h4>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[560px] text-left text-xs">
+                          <thead className="bg-[#F8FAFC] border-b border-[#E5E7EB] font-mono text-[11px] uppercase text-[#5A6478]">
+                            <tr>
+                              <th className="py-3 px-4">Knight</th>
+                              <th className="py-3 px-4">Tier</th>
+                              <th className="py-3 px-4 text-right">Effective Elo</th>
+                              <th className="py-3 px-4 text-right">Win Rate</th>
+                              <th className="py-3 px-4 text-right">Duels</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {advancedLeaderboard.map((row) => (
+                              <tr key={row.userId} className="hover:bg-[#F8FAFC]">
+                                <td className="py-3 px-4 font-semibold text-[#0A0E1A]">{row.username}</td>
+                                <td className="py-3 px-4 text-[#5A6478]">{row.skillTier}</td>
+                                <td className="py-3 px-4 text-right font-mono font-bold">{row.effectiveRating ?? row.rating}</td>
+                                <td className="py-3 px-4 text-right font-mono text-[#059669]">{row.winRate ?? 0}%</td>
+                                <td className="py-3 px-4 text-right font-mono">{row.totalDuels ?? 0}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </section>
           </>
         )}
       </div>
+
+      {/* FAIRPLAY REPORT MODAL */}
+      {reportingDuel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4">
+          <form
+            onSubmit={handleSubmitFairPlayReport}
+            className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-4"
+          >
+            <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+              Report Fair-Play Concern (Duel #{reportingDuel.id})
+            </h3>
+            <textarea
+              required
+              rows={3}
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              placeholder="Describe suspected cheating or unusual behavior..."
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs text-[#0A0E1A] focus:border-[#E5322D] focus:bg-white focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setReportingDuel(null);
+                  setReportReason("");
+                }}
+                className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#5A6478]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reportSubmitting}
+                className="rounded-xl bg-[#E5322D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D32F2F] disabled:opacity-50"
+              >
+                {reportSubmitting ? "Submitting..." : "Submit Report"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* SECURITY WARNING MODAL */}
       {showWarningModal && (
@@ -2070,6 +2639,62 @@ export default function Arena() {
               <Zap size={14} />
               Resume Fullscreen &amp; Return to Duel
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* FAIRPLAY FLAGS MODAL */}
+      {fairPlayFlagsDuel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0E1A]/45 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+              <div>
+                <h3 className="font-heading text-base font-bold text-[#0A0E1A]">
+                  Fair-Play Audit Flags · Duel #{fairPlayFlagsDuel.id}
+                </h3>
+                <p className="text-xs text-[#5A6478]">
+                  Opponent: {fairPlayFlagsDuel.opponentName || "Unknown"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFairPlayFlagsDuel(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6478] hover:bg-[#F4F5F8] hover:text-[#0A0E1A]"
+                aria-label="Close flags modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {loadingFlags ? (
+              <div className="py-6 text-center text-xs text-[#5A6478]">Loading telemetry flags...</div>
+            ) : fairPlayFlagsList.length === 0 ? (
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs text-[#065F46]">
+                No fair-play anomalies or moderation flags recorded for this duel.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                {fairPlayFlagsList.map((flag) => (
+                  <div
+                    key={flag.id}
+                    className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#0A0E1A]">
+                        {flag.flagType || "FAIRPLAY"} · {flag.severity || "INFO"}
+                      </span>
+                      <span className="rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-mono">
+                        {flag.status || "OPEN"}
+                      </span>
+                    </div>
+                    <p className="text-[#5A6478]">{flag.reason}</p>
+                    {flag.analysisDetails && (
+                      <p className="text-[11px] font-mono text-[#0A0E1A]">{flag.analysisDetails}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

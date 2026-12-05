@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Briefcase,
   Plus,
@@ -8,8 +8,9 @@ import {
   ArrowLeft,
   Check,
   Loader2,
+  Calendar,
 } from "lucide-react";
-import { adminApi } from "../../services/api";
+import { adminApi, placementPortalApi } from "../../services/api";
 import { toDateTimeLocalInput, toLocalDateTimeIso } from "../../utils/dateUtils";
 
 const todayDateStamp = () => new Date().toLocaleDateString();
@@ -35,11 +36,54 @@ export default function JobsWorkspace({
     deadline: "",
   });
 
-  // Applicants Review State
+  // Applicants Review & Placement Portal Summary / Test Scheduling State
   const [selectedJobForApplicants, setSelectedJobForApplicants] = useState(null);
   const [applicantsList, setApplicantsList] = useState([]);
   const [loadingApplicants, setLoadingApplicants] = useState(false);
   const [updatingAppId, setUpdatingAppId] = useState(null);
+  const [tpoMetrics, setTpoMetrics] = useState(null);
+  const [companyMetrics, setCompanyMetrics] = useState(null);
+  const [testModalJob, setTestModalJob] = useState(null);
+  const [testForm, setTestForm] = useState({
+    scheduledDate: toDateTimeLocalInput(null, 3 * 86400000),
+    duration: 60,
+    totalMarks: 100,
+    passingMarks: 50,
+    instructions: "Complete coding and aptitude sections within the allotted window.",
+  });
+  const [schedulingTest, setSchedulingTest] = useState(false);
+
+  useEffect(() => {
+    Promise.allSettled([
+      placementPortalApi.getTpoDashboard(),
+      placementPortalApi.getCompanyDashboard(),
+    ]).then(([tpoRes, compRes]) => {
+      if (tpoRes.status === "fulfilled" && tpoRes.value) setTpoMetrics(tpoRes.value);
+      if (compRes.status === "fulfilled" && compRes.value) setCompanyMetrics(compRes.value);
+    });
+  }, []);
+
+  const handleScheduleTest = async (e) => {
+    e.preventDefault();
+    if (!testModalJob) return;
+    try {
+      setSchedulingTest(true);
+      await placementPortalApi.scheduleTest({
+        jobId: testModalJob.id,
+        scheduledDate: toLocalDateTimeIso(testForm.scheduledDate),
+        duration: Number(testForm.duration),
+        totalMarks: Number(testForm.totalMarks),
+        passingMarks: Number(testForm.passingMarks),
+        instructions: testForm.instructions.trim(),
+      });
+      showNotification(`Placement test scheduled for ${testModalJob.title}!`);
+      setTestModalJob(null);
+    } catch (err) {
+      showNotification(err?.response?.data?.message || "Failed to schedule placement test", true);
+    } finally {
+      setSchedulingTest(false);
+    }
+  };
 
   // Open Full-Page Studio
   const handleOpenStudio = (jobToEdit = null) => {
@@ -417,6 +461,35 @@ export default function JobsWorkspace({
         </button>
       </div>
 
+      {(tpoMetrics || companyMetrics) && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+            <span className="text-[10px] font-mono uppercase text-[#5A6478]">Open Drives</span>
+            <p className="font-heading text-2xl font-extrabold text-[#0A0E1A] mt-1">
+              {tpoMetrics?.openJobs ?? companyMetrics?.openJobs ?? jobs.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+            <span className="text-[10px] font-mono uppercase text-[#5A6478]">Total Applications</span>
+            <p className="font-heading text-2xl font-extrabold text-[#059669] mt-1">
+              {tpoMetrics?.totalApplications ?? companyMetrics?.totalApplications ?? 0}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+            <span className="text-[10px] font-mono uppercase text-[#5A6478]">Shortlisted</span>
+            <p className="font-heading text-2xl font-extrabold text-[#D97706] mt-1">
+              {companyMetrics?.shortlisted ?? 0}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+            <span className="text-[10px] font-mono uppercase text-[#5A6478]">Hiring Companies</span>
+            <p className="font-heading text-2xl font-extrabold text-[#0A0E1A] mt-1">
+              {tpoMetrics?.companiesHiring ?? 0}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative rounded-2xl border border-gray-200 bg-white p-3 shadow-xs">
         <Search size={15} className="absolute left-6 top-5.5 text-[#5A6478]" />
@@ -475,13 +548,21 @@ export default function JobsWorkspace({
                 </div>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-2">
+              <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => handleOpenStudio(job)}
                   className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A0E1A] hover:border-[#E5322D] hover:text-[#E5322D] transition"
                 >
                   <Edit3 size={12} /> Edit Drive Studio
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTestModalJob(job)}
+                  className="flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 transition"
+                >
+                  <Calendar size={12} /> Schedule Test
                 </button>
 
                 <button
@@ -496,6 +577,86 @@ export default function JobsWorkspace({
           ))
         )}
       </div>
+
+      {testModalJob && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleScheduleTest}
+            className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <h3 className="font-heading text-base font-extrabold text-[#0A0E1A]">
+              Schedule Placement Test: {testModalJob.title}
+            </h3>
+            <div>
+              <label className="block font-bold text-[#5A6478] mb-1">Scheduled Date &amp; Time</label>
+              <input
+                type="datetime-local"
+                required
+                value={testForm.scheduledDate}
+                onChange={(e) => setTestForm({ ...testForm, scheduledDate: e.target.value })}
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 text-[#0A0E1A]"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-bold text-[#5A6478] mb-1">Duration (m)</label>
+                <input
+                  type="number"
+                  min={10}
+                  value={testForm.duration}
+                  onChange={(e) => setTestForm({ ...testForm, duration: e.target.value })}
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 font-mono text-[#0A0E1A]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#5A6478] mb-1">Total Marks</label>
+                <input
+                  type="number"
+                  min={10}
+                  value={testForm.totalMarks}
+                  onChange={(e) => setTestForm({ ...testForm, totalMarks: e.target.value })}
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 font-mono text-[#0A0E1A]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#5A6478] mb-1">Pass Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={testForm.passingMarks}
+                  onChange={(e) => setTestForm({ ...testForm, passingMarks: e.target.value })}
+                  className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 font-mono text-[#0A0E1A]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-bold text-[#5A6478] mb-1">Instructions</label>
+              <textarea
+                rows={2}
+                value={testForm.instructions}
+                onChange={(e) => setTestForm({ ...testForm, instructions: e.target.value })}
+                className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5 text-[#0A0E1A]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setTestModalJob(null)}
+                className="rounded-xl border border-gray-200 px-4 py-2 font-semibold text-[#5A6478]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={schedulingTest}
+                className="rounded-xl bg-[#E5322D] px-4 py-2 font-bold text-white hover:bg-[#D32F2F] disabled:opacity-50"
+              >
+                {schedulingTest ? "Scheduling..." : "Publish Test"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

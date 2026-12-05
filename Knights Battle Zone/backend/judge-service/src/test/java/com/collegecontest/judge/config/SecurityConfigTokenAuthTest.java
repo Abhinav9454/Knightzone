@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 HibernateJpaAutoConfiguration.class,
                 JpaRepositoriesAutoConfiguration.class
         })
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, CorsOriginProperties.class})
 @TestPropertySource(properties = {
         "judge.auth.token=JudgeInternalTokenForTestsLongEnough123456",
         "cors.allowed-origins=http://localhost:3000",

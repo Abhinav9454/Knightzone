@@ -11,7 +11,7 @@ import {
   ChevronDown,
   RotateCcw,
 } from "lucide-react";
-import { problemsApi, submissionsApi, bookmarksApi } from "../services/api";
+import { problemsApi, submissionsApi, bookmarksApi, adaptiveApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
 const difficultyStyles = {
@@ -21,7 +21,7 @@ const difficultyStyles = {
 };
 
 export default function Problems() {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState("All");
   const [topic, setTopic] = useState("All");
@@ -29,6 +29,19 @@ export default function Problems() {
   const [bookmarks, setBookmarks] = useState([]);
   const [solvedIds, setSolvedIds] = useState(new Set());
   const [backendProblems, setBackendProblems] = useState([]);
+  const [adaptiveSkill, setAdaptiveSkill] = useState(null);
+  const [skillHistory, setSkillHistory] = useState([]);
+  const [problemSetContestId, setProblemSetContestId] = useState(null);
+  const [recommendedProblem, setRecommendedProblem] = useState(null);
+
+  useEffect(() => {
+    problemsApi
+      .getMeta()
+      .then((meta) => {
+        if (meta?.contestId) setProblemSetContestId(meta.contestId);
+      })
+      .catch(() => null);
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -54,10 +67,36 @@ export default function Problems() {
           }
         })
         .catch(() => null);
+
+      if (user?.id) {
+        adaptiveApi
+          .getUserSkill(user.id)
+          .then((score) => {
+            if (typeof score === "number") setAdaptiveSkill(Math.round(score));
+          })
+          .catch(() => null);
+
+        adaptiveApi
+          .recommendProblem(user.id)
+          .then((rec) => {
+            if (rec && rec.id) setRecommendedProblem(rec);
+          })
+          .catch(() => null);
+
+        adaptiveApi
+          .getSkillHistory(user.id, 6)
+          .then((hist) => {
+            if (Array.isArray(hist)) setSkillHistory(hist);
+          })
+          .catch(() => null);
+      }
     } else {
-      Promise.resolve().then(() => setSolvedIds(new Set()));
+      Promise.resolve().then(() => {
+        setSolvedIds(new Set());
+        setSkillHistory([]);
+      });
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.id]);
 
   useEffect(() => {
     let isMounted = true;
@@ -227,22 +266,59 @@ export default function Problems() {
 
           <div className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xs">
             <div>
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#E5322D]">
-                Your Next Step
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#E5322D]">
+                  Adaptive Recommendation
+                </span>
+                {problemSetContestId && (
+                  <span className="rounded-full bg-[#F8FAFC] border border-[#E5E7EB] px-2 py-0.5 text-[10px] font-mono text-[#5A6478]">
+                    Set #{problemSetContestId}
+                  </span>
+                )}
+                {adaptiveSkill != null && (
+                  <span className="rounded-full bg-[#F8FAFC] border border-[#E5E7EB] px-2.5 py-0.5 text-[11px] font-mono font-bold text-[#0A0E1A]">
+                    Skill {adaptiveSkill}
+                  </span>
+                )}
+              </div>
               <h2 className="font-heading mt-2 text-lg font-bold text-[#0A0E1A]">
-                View your topic mastery
+                {recommendedProblem ? recommendedProblem.title : "View your topic mastery"}
               </h2>
               <p className="mt-1.5 text-xs leading-5 text-[#5A6478]">
-                Check daily goals, streak shields, and rating progression on your dashboard.
+                {recommendedProblem
+                  ? `Matched to your current adaptive rating (${recommendedProblem.difficulty || "MEDIUM"} · ${recommendedProblem.points || 100} pts).`
+                  : "Check daily goals, streak shields, and rating progression on your dashboard."}
               </p>
+              {skillHistory.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#5A6478] mr-1">
+                    Skill Trajectory:
+                  </span>
+                  {skillHistory
+                    .slice()
+                    .reverse()
+                    .map((entry, idx) => (
+                      <span
+                        key={`${entry.problemId || "s"}-${idx}`}
+                        title={entry.updatedAt ? new Date(entry.updatedAt).toLocaleString() : ""}
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-bold ${
+                          entry.solved
+                            ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                            : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                        }`}
+                      >
+                        {Math.round(entry.skillLevel)}
+                      </span>
+                    ))}
+                </div>
+              )}
             </div>
 
             <Link
-              to="/dashboard"
+              to={recommendedProblem ? `/problems/${recommendedProblem.id}` : "/dashboard"}
               className="mt-4 inline-flex w-fit items-center gap-1.5 text-xs font-semibold text-[#E5322D] hover:underline"
             >
-              Open dashboard <ArrowUpRight size={15} />
+              {recommendedProblem ? "Solve recommended challenge" : "Open dashboard"} <ArrowUpRight size={15} />
             </Link>
           </div>
         </section>

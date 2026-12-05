@@ -4,7 +4,7 @@ WORKDIR /app
 COPY pom.xml .
 COPY src ./src
 COPY judge-service ./judge-service
-RUN mvn package -DskipTests -Dmaven.test.skip=true
+RUN --mount=type=cache,target=/root/.m2 MAVEN_OPTS="-Dhttps.protocols=TLSv1.2 -Djdk.tls.client.protocols=TLSv1.2" mvn package -DskipTests -Dmaven.test.skip=true -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
 
 # Runtime stage
 FROM eclipse-temurin:17-jre

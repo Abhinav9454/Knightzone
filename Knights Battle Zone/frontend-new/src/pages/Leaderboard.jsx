@@ -8,12 +8,11 @@ import {
   Search,
   ArrowUpRight,
   TrendingUp,
-  Minus,
   ChevronDown,
   Users,
   Swords,
 } from "lucide-react";
-import { leaderboardApi } from "../services/api";
+import { leaderboardApi, streaksApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { TrophyIllustration } from "../components/svg";
 
@@ -41,15 +40,22 @@ const Leaderboard = () => {
   const [viewMode, setViewMode] = useState("individual");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("All time");
-  const [sortBy, setSortBy] = useState("Rating");
+  const [sortBy, setSortBy] = useState("Points");
   const [backendPlayers, setBackendPlayers] = useState([]);
   const [collegeRankings, setCollegeRankings] = useState([]);
+  const [streakRankings, setStreakRankings] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
     const timeRangeParam =
-      period === "This week" ? "weekly" : period === "This month" ? "monthly" : "all-time";
+      period === "Today"
+        ? "today"
+        : period === "This week"
+        ? "weekly"
+        : period === "This month"
+        ? "monthly"
+        : "all-time";
 
     Promise.resolve().then(() => {
       if (isMounted) setLoading(true);
@@ -60,15 +66,20 @@ const Leaderboard = () => {
       .then((data) => {
         if (!isMounted) return;
         const rows = Array.isArray(data?.content) ? data.content : Array.isArray(data) ? data : [];
-        const mapped = rows.map((entry, idx) => ({
-          id: entry.userId || idx + 1,
-          name: entry.username || entry.name || `Knight_${idx + 1}`,
-          handle: `@${(entry.username || entry.name || `knight${idx + 1}`).toLowerCase().replace(/\s+/g, "")}`,
-          rating: entry.rating || 1000,
-          solved: entry.problemsSolved || entry.solved || 0,
-          wins: entry.wins || 0,
-          change: entry.rankChange || 0,
-        }));
+        const mapped = rows.map((entry, idx) => {
+          const displayName = entry.username || entry.name || `Knight_${idx + 1}`;
+          const score = entry.totalPoints ?? entry.rating ?? 0;
+          return {
+            id: entry.userId || idx + 1,
+            rank: entry.rank || idx + 1,
+            name: displayName,
+            handle: `@${displayName.toLowerCase().replace(/\s+/g, "")}`,
+            college: entry.college || "Independent",
+            rating: score,
+            solved: entry.solved ?? entry.problemsSolved ?? 0,
+            firstAcceptedAt: entry.firstAcceptedAt || null,
+          };
+        });
         setBackendPlayers(mapped);
       })
       .catch(() => {
@@ -96,6 +107,17 @@ const Leaderboard = () => {
         if (isMounted) setCollegeRankings([]);
       });
 
+    streaksApi
+      .getLeaderboard(25)
+      .then((data) => {
+        if (isMounted && Array.isArray(data)) {
+          setStreakRankings(data);
+        }
+      })
+      .catch(() => {
+        if (isMounted) setStreakRankings([]);
+      });
+
     return () => {
       isMounted = false;
     };
@@ -109,20 +131,21 @@ const Leaderboard = () => {
       .filter(
         (player) =>
           player.name.toLowerCase().includes(query) ||
-          player.handle.toLowerCase().includes(query)
+          player.handle.toLowerCase().includes(query) ||
+          player.college.toLowerCase().includes(query)
       )
       .sort((a, b) => {
-        if (sortBy === "Problems solved") return b.solved - a.solved;
-        if (sortBy === "Contest wins") return b.wins - a.wins;
-        return b.rating - a.rating;
+        if (sortBy === "Problems solved") return b.solved - a.solved || b.rating - a.rating;
+        if (sortBy === "Rank") return a.rank - b.rank;
+        return b.rating - a.rating || b.solved - a.solved;
       });
   }, [playerList, search, sortBy]);
 
   const sortedColleges = useMemo(() => {
     const query = search.trim().toLowerCase();
     return [...collegeRankings]
-      .filter((c) => (c.collegeName || c.name || "").toLowerCase().includes(query))
-      .sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0));
+      .filter((c) => (c.college || c.collegeName || c.name || "").toLowerCase().includes(query))
+      .sort((a, b) => (b.totalPoints ?? b.totalScore ?? 0) - (a.totalPoints ?? a.totalScore ?? 0));
   }, [collegeRankings, search]);
 
   const podiumPlayers = [playerList[1], playerList[0], playerList[2]].filter(Boolean);
@@ -199,6 +222,18 @@ const Leaderboard = () => {
             <Crown size={15} />
             Campus &amp; Inter-College ({sortedColleges.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("streaks")}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+              viewMode === "streaks"
+                ? "bg-[#E5322D] text-white shadow-sm"
+                : "border border-[#E5E7EB] bg-white text-[#5A6478] hover:text-[#0A0E1A]"
+            }`}
+          >
+            <TrendingUp size={15} />
+            Streak Leaders ({streakRankings.length})
+          </button>
         </div>
 
         {/* Snapshot stats */}
@@ -206,8 +241,8 @@ const Leaderboard = () => {
           {[
             { label: "Players listed", value: String(playerList.length).padStart(2, "0"), icon: Users },
             {
-              label: "Highest rating",
-              value: String(playerList.length > 0 ? Math.max(...playerList.map((p) => p.rating || 0)) : 0),
+              label: "Highest score",
+              value: `${playerList.length > 0 ? Math.max(...playerList.map((p) => p.rating || 0)).toLocaleString("en-US") : 0} pts`,
               icon: Crown,
             },
             {
@@ -294,7 +329,7 @@ const Leaderboard = () => {
                     <div className="mt-5 flex items-end justify-between border-t border-[#E5E7EB] pt-4">
                       <div>
                         <p className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#5A6478]">
-                          Rating
+                          Points
                         </p>
                         <p
                           className={`font-heading mt-0.5 text-2xl font-extrabold ${
@@ -323,10 +358,10 @@ const Leaderboard = () => {
           <div className="flex flex-col gap-4 border-b border-[#E5E7EB] p-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="font-heading text-lg font-bold text-[#0A0E1A]">
-                {viewMode === "college" ? "College Rankings" : "Player Rankings"}
+                {viewMode === "college" ? "College Rankings" : viewMode === "streaks" ? "Daily Coding Streak Leaders" : "Player Rankings"}
               </h2>
               <p className="mt-0.5 text-xs text-[#5A6478]">
-                {viewMode === "college" ? sortedColleges.length : sortedPlayers.length} entries shown
+                {viewMode === "college" ? sortedColleges.length : viewMode === "streaks" ? streakRankings.length : sortedPlayers.length} entries shown
               </p>
             </div>
 
@@ -347,9 +382,9 @@ const Leaderboard = () => {
                   onChange={(event) => setSortBy(event.target.value)}
                   className="w-full appearance-none rounded-xl border border-[#E5E7EB] bg-white py-2 pl-3 pr-8 text-xs font-medium text-[#0A0E1A] outline-none focus:border-[#E5322D] sm:w-auto"
                 >
-                  <option>Rating</option>
+                  <option>Points</option>
                   <option>Problems solved</option>
-                  <option>Contest wins</option>
+                  <option>Rank</option>
                 </select>
                 <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
               </label>
@@ -363,6 +398,7 @@ const Leaderboard = () => {
                   <option>All time</option>
                   <option>This month</option>
                   <option>This week</option>
+                  <option>Today</option>
                 </select>
                 <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
               </label>
@@ -370,7 +406,48 @@ const Leaderboard = () => {
           </div>
 
           <div className="w-full overflow-x-auto">
-            {viewMode === "college" ? (
+            {viewMode === "streaks" ? (
+              <table className="w-full min-w-[600px] text-left">
+                <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
+                  <tr>
+                    <th className="px-5 py-3.5">Rank</th>
+                    <th className="px-4 py-3.5">Knight</th>
+                    <th className="px-4 py-3.5 text-right">Active Streak</th>
+                    <th className="px-5 py-3.5 text-right">Milestone Badge</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {streakRankings.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-10 text-center text-xs text-[#5A6478]">
+                        No coding streaks recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    streakRankings
+                      .filter((s) => !search.trim() || (s.name || "").toLowerCase().includes(search.trim().toLowerCase()))
+                      .map((entry, idx) => (
+                        <tr key={entry.userId || idx} className="transition hover:bg-[#F8FAFC]">
+                          <td className="px-5 py-4 font-mono text-sm font-bold text-[#E5322D]">
+                            #{String(entry.rank || idx + 1).padStart(2, "0")}
+                          </td>
+                          <td className="px-4 py-4 text-sm font-semibold text-[#0A0E1A]">
+                            {entry.name || `Knight #${entry.userId}`}
+                          </td>
+                          <td className="px-4 py-4 text-right font-mono text-sm font-bold text-[#059669]">
+                            {entry.streakDays ?? 0} days
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-[#B45309]">
+                              {entry.badge || "Consistent"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
+            ) : viewMode === "college" ? (
               <table className="w-full min-w-[700px] text-left">
                 <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A6478]">
                   <tr>
@@ -385,8 +462,11 @@ const Leaderboard = () => {
                 <tbody className="divide-y divide-[#E5E7EB]">
                   {sortedColleges.map((col, index) => {
                     const rank = col.rank || index + 1;
+                    const collegeTitle = col.college || col.collegeName || col.name || `Campus #${rank}`;
+                    const collegeScore = col.totalPoints ?? col.totalScore ?? 0;
+                    const memberCount = col.memberCount ?? col.participants ?? 0;
                     return (
-                      <tr key={col.collegeName || index} className="transition hover:bg-[#F8FAFC]">
+                      <tr key={collegeTitle || index} className="transition hover:bg-[#F8FAFC]">
                         <td className="px-5 py-4">
                           <span className={`font-mono text-sm font-bold ${rank <= 3 ? "text-[#D97706]" : "text-[#5A6478]"}`}>
                             #{String(rank).padStart(2, "0")}
@@ -395,21 +475,21 @@ const Leaderboard = () => {
                         <td className="px-4 py-4">
                           <div className="flex items-center gap-3">
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-xs font-bold text-[#059669]">
-                              {(col.collegeName || col.name || "C").slice(0, 2).toUpperCase()}
+                              {collegeTitle.slice(0, 2).toUpperCase()}
                             </div>
                             <div>
                               <p className="text-sm font-semibold text-[#0A0E1A]">
-                                {col.collegeName || col.name}
+                                {collegeTitle}
                               </p>
                               <p className="text-xs text-[#5A6478]">Campus Arena Division</p>
                             </div>
                           </div>
                         </td>
                         <td className="px-4 py-4 text-right font-mono text-sm font-bold text-[#0A0E1A]">
-                          {Math.round(col.totalScore || 0).toLocaleString("en-US")} pts
+                          {Math.round(collegeScore).toLocaleString("en-US")} pts
                         </td>
                         <td className="px-4 py-4 text-right text-xs text-[#5A6478]">
-                          {col.participants ?? 0} knights
+                          {memberCount} knights
                         </td>
                         <td className="px-5 py-4 text-right">
                           <span className="inline-flex rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-semibold text-[#0A0E1A]">
@@ -427,10 +507,9 @@ const Leaderboard = () => {
                   <tr>
                     <th className="px-5 py-3.5">Rank</th>
                     <th className="px-4 py-3.5">Player</th>
-                    <th className="px-4 py-3.5 text-right">Rating</th>
+                    <th className="px-4 py-3.5">Campus</th>
+                    <th className="px-4 py-3.5 text-right">Points</th>
                     <th className="px-4 py-3.5 text-right">Solved</th>
-                    <th className="px-4 py-3.5 text-right">Wins</th>
-                    <th className="px-5 py-3.5 text-right">Movement</th>
                     <th className="px-4 py-3.5 text-center">Duel</th>
                   </tr>
                 </thead>
@@ -438,13 +517,13 @@ const Leaderboard = () => {
                 <tbody className="divide-y divide-[#E5E7EB]">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="px-5 py-10 text-center text-xs font-medium text-[#5A6478]">
+                      <td colSpan={6} className="px-5 py-10 text-center text-xs font-medium text-[#5A6478]">
                         Loading standings...
                       </td>
                     </tr>
                   ) : sortedPlayers.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-5 py-10 text-center text-xs font-medium text-[#5A6478]">
+                      <td colSpan={6} className="px-5 py-10 text-center text-xs font-medium text-[#5A6478]">
                         No ranked players found for this filter.
                       </td>
                     </tr>
@@ -462,8 +541,8 @@ const Leaderboard = () => {
                         }`}
                       >
                         <td className="px-5 py-4">
-                          <span className={`font-mono text-sm font-bold ${index < 3 ? "text-[#D97706]" : "text-[#5A6478]"}`}>
-                            #{String(index + 1).padStart(2, "0")}
+                          <span className={`font-mono text-sm font-bold ${(player.rank || index + 1) <= 3 ? "text-[#D97706]" : "text-[#5A6478]"}`}>
+                            #{String(player.rank || index + 1).padStart(2, "0")}
                           </span>
                         </td>
 
@@ -473,47 +552,31 @@ const Leaderboard = () => {
                               {player.name.slice(0, 2).toUpperCase()}
                             </div>
                             <div>
-                              <p className="text-sm font-semibold text-[#0A0E1A]">
+                              <Link
+                                to={`/u/${encodeURIComponent(player.name)}`}
+                                className="text-sm font-semibold text-[#0A0E1A] hover:text-[#E5322D] transition inline-flex items-center gap-1"
+                              >
                                 {player.name}
                                 {isCurrentPlayer && (
                                   <span className="ml-2 rounded-full bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-bold text-[#E5322D]">
                                     You
                                   </span>
                                 )}
-                              </p>
+                              </Link>
                               <p className="text-xs font-mono text-[#5A6478]">{player.handle}</p>
                             </div>
                           </div>
                         </td>
 
+                        <td className="px-4 py-4 text-xs text-[#5A6478]">
+                          {player.college}
+                        </td>
+
                         <td className="px-4 py-4 text-right font-mono text-sm font-bold text-[#0A0E1A]">
-                          {player.rating.toLocaleString("en-US")}
+                          {player.rating.toLocaleString("en-US")} pts
                         </td>
                         <td className="px-4 py-4 text-right text-xs font-mono text-[#5A6478]">
                           {player.solved}
-                        </td>
-                        <td className="px-4 py-4 text-right text-xs font-mono text-[#5A6478]">
-                          {player.wins}
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <span
-                            className={`inline-flex items-center justify-end gap-1 text-xs font-semibold ${
-                              player.change > 0
-                                ? "text-[#059669]"
-                                : player.change < 0
-                                ? "text-[#E5322D]"
-                                : "text-[#5A6478]"
-                            }`}
-                          >
-                            {player.change > 0 ? (
-                              <TrendingUp size={14} />
-                            ) : player.change < 0 ? (
-                              <ArrowUpRight size={14} className="rotate-90" />
-                            ) : (
-                              <Minus size={14} />
-                            )}
-                            {player.change > 0 ? `+${player.change}` : player.change}
-                          </span>
                         </td>
 
                         <td className="px-4 py-4 text-center">

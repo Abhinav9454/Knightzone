@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { Outlet, Link, NavLink, useLocation } from "react-router-dom";
 import {
   Menu,
@@ -18,11 +18,13 @@ import {
   Megaphone,
   X,
 } from "lucide-react";
-import { systemConfigApi } from "../services/api";
+import { systemConfigApi, notificationsApi } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import Sidebar from "./Sidebar";
 import CommandPalette from "./CommandPalette";
 import KnightChatWidget from "./KnightChatWidget";
 import NotificationDrawer from "./NotificationDrawer";
+import ErrorBoundary from "./ErrorBoundary";
 import Footer from "./Footer";
 
 const QUICK_GRID_ITEMS = [
@@ -41,14 +43,16 @@ const MOBILE_BOTTOM_TABS = [
   { label: "Home", to: "/dashboard", icon: LayoutDashboard },
   { label: "Problems", to: "/problems", icon: Code2 },
   { label: "Arena", to: "/arena", icon: Swords, badge: "LIVE", badgeTone: "emerald" },
-  { label: "Contests", to: "/contests", icon: Trophy, badge: "2", badgeTone: "amber" },
+  { label: "Contests", to: "/contests", icon: Trophy },
   { label: "Profile", to: "/profile", icon: UserCheck },
 ];
 
 const AppLayout = () => {
+  const { user, isAuthenticated } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [toolsGridOpen, setToolsGridOpen] = useState(false);
   const [publicConfig, setPublicConfig] = useState(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -56,6 +60,29 @@ const AppLayout = () => {
   const location = useLocation();
 
   const closeMenu = () => setMenuOpen(false);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      return;
+    }
+    let active = true;
+    const refreshUnread = () => {
+      notificationsApi
+        .getUnreadCount(user.id)
+        .then((count) => {
+          if (active && typeof count === "number") {
+            setUnreadCount(Math.max(0, count));
+          }
+        })
+        .catch(() => null);
+    };
+    refreshUnread();
+    window.addEventListener("kbz:notifications-updated", refreshUnread);
+    return () => {
+      active = false;
+      window.removeEventListener("kbz:notifications-updated", refreshUnread);
+    };
+  }, [isAuthenticated, user?.id, location.pathname]);
 
   useEffect(() => {
     let active = true;
@@ -93,6 +120,8 @@ const AppLayout = () => {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
+  const displayUnreadCount = isAuthenticated && user?.id ? unreadCount : 0;
+
   return (
     <div className="min-h-screen bg-[#F4F5F8] text-[#0A0E1A]">
       {/* Global Command Palette Modal */}
@@ -102,6 +131,7 @@ const AppLayout = () => {
       <NotificationDrawer
         isOpen={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
+        onUnreadCountChange={setUnreadCount}
       />
 
       {/* Unified Desktop & Mobile Sidebar (Preserved Structure) */}
@@ -174,9 +204,11 @@ const AppLayout = () => {
           title="Battle Alerts & Notifications"
         >
           <Bell size={16} />
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#E5322D] text-[10px] font-bold text-white">
-            3
-          </span>
+          {displayUnreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-[#E5322D] text-[10px] font-bold text-white">
+              {displayUnreadCount > 99 ? "99+" : displayUnreadCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -205,7 +237,9 @@ const AppLayout = () => {
             className="relative flex h-12 w-12 items-center justify-center rounded-xl text-[#5A6478] transition hover:bg-[#F4F5F8] hover:text-[#0A0E1A]"
           >
             <Bell size={19} />
-            <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-[#E5322D]" />
+            {displayUnreadCount > 0 && (
+              <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-[#E5322D]" />
+            )}
           </button>
 
           <button
@@ -241,7 +275,20 @@ const AppLayout = () => {
           </div>
         )}
         <div className="flex-1">
-          <Outlet />
+          <ErrorBoundary resetKey={location.key || location.pathname}>
+            <Suspense
+              fallback={
+                <div className="min-h-[60vh] flex items-center justify-center bg-[#F4F5F8]">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#5A6478] shadow-2xs">
+                    <span className="h-3.5 w-3.5 rounded-full border-2 border-[#E5322D] border-t-transparent animate-spin" />
+                    Loading view...
+                  </div>
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </div>
         <Footer />
       </div>

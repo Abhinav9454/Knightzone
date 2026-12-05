@@ -473,6 +473,8 @@ public class UserController {
 
     private String normalizePrivacy(String value) {
         String v = value == null ? "private" : value.trim().toLowerCase();
+        if ("registered".equals(v)) v = "loggedin";
+        if ("anonymous".equals(v)) v = "private";
         if (!List.of("public", "loggedin", "private").contains(v)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid privacy value");
         }

@@ -72,16 +72,16 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(corsOriginProperties.asList());
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of(
+        configuration.setAllowedOriginPatterns(corsOriginProperties.asList());
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
+        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setExposedHeaders(List.of(
                 "Authorization",
-                "Content-Type",
-                "Accept",
-                "X-Requested-With",
                 "X-Request-Id",
-                "X-Correlation-Id"));
-        configuration.setExposedHeaders(List.of("Authorization", "X-Request-Id", "X-Correlation-Id"));
+                "X-Correlation-Id",
+                "X-Auth-Error",
+                "Retry-After",
+                "Content-Disposition"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

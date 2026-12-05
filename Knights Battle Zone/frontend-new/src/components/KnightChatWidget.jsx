@@ -17,6 +17,7 @@ import {
   Shield,
 } from "lucide-react";
 import { chatApi, liveChatApi } from "../services/api";
+import { wsClient } from "../services/wsClient";
 import { useAuth } from "../context/AuthContext";
 
 const QUICK_PROMPTS = [
@@ -92,7 +93,7 @@ export default function KnightChatWidget() {
         const formatted = history.map((h, idx) => ({
           id: `hist-${idx}`,
           sender: h.sender === "user" ? "user" : "bot",
-          text: h.text,
+          text: h.text || h.message || "",
           timestamp: h.timestamp,
         }));
         setAiMessages(formatted);
@@ -138,10 +139,22 @@ export default function KnightChatWidget() {
     if (!isOpen || activeTab !== "live" || !activeConversation || activeConversation.status === "CLOSED") {
       return;
     }
+    const convId = activeConversation.id;
+    const unsubscribe = wsClient.subscribe(`/topic/live-chat/${convId}`, (incoming) => {
+      if (!incoming || !incoming.id) return;
+      setLiveMessages((prev) =>
+        prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+      );
+    });
     const interval = setInterval(() => {
-      loadLiveMessages(activeConversation.id);
-    }, 3500);
-    return () => clearInterval(interval);
+      if (!wsClient.isConnected()) {
+        loadLiveMessages(convId);
+      }
+    }, 12000);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
   }, [isOpen, activeTab, activeConversation, loadLiveMessages]);
 
   const handleSendAiMessage = async (customText = null) => {
@@ -178,13 +191,17 @@ export default function KnightChatWidget() {
           timestamp: res?.timestamp || new Date().toISOString(),
         },
       ]);
-    } catch {
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.message ||
+        "Knight AI is temporarily unreachable. Please try again or switch to Live Staff Chat.";
       setAiMessages((prev) => [
         ...prev,
         {
-          id: "bot-" + Date.now(),
+          id: "err-" + Date.now(),
           sender: "bot",
-          text: `Knight AI: Here are quick pointers for "${textToSend}":\n\n• Contests & Quizzes: Keep fullscreen active with 0 tab switches.\n• ATS Resume Audit: Quantify impact metrics and align keywords.\n• 1v1 Arena: Queue into speed coding battles anytime.\n\nNeed human help? Switch to Live Staff Chat above.`,
+          isError: true,
+          text: errMsg,
           timestamp: new Date().toISOString(),
         },
       ]);
@@ -240,7 +257,9 @@ export default function KnightChatWidget() {
         message: liveInput.trim(),
         messageType: "TEXT",
       });
-      setLiveMessages((prev) => [...prev, sent]);
+      setLiveMessages((prev) =>
+        sent?.id && prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]
+      );
       setLiveInput("");
     } catch (err) {
       setLiveError("Failed to send message: " + (err.response?.data?.message || err.message));
@@ -424,12 +443,14 @@ export default function KnightChatWidget() {
                         className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                           msg.sender === "user"
                             ? "bg-[#E5322D] text-white font-medium rounded-br-none shadow-2xs"
+                            : msg.isError
+                            ? "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] rounded-bl-none shadow-2xs"
                             : "bg-white text-[#0A0E1A] border border-[#E5E7EB] rounded-bl-none shadow-2xs"
                         }`}
                       >
                         <div className="whitespace-pre-wrap">{msg.text}</div>
 
-                        {msg.sender === "bot" && msg.id !== "welcome" && (
+                        {msg.sender === "bot" && msg.id !== "welcome" && !msg.isError && (
                           <div className="mt-2 flex items-center justify-between border-t border-[#E5E7EB] pt-1.5 text-[10px] text-[#5A6478]">
                             <span className="font-mono">
                               {new Date(msg.timestamp).toLocaleTimeString([], {

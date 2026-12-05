@@ -12,9 +12,10 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { contestsApi, adminApi } from "../services/api";
+import { toLocalDateTimeIso } from "../utils/dateUtils";
 import { useAuth } from "../context/AuthContext";
 
-const currentIsoOffset = (offsetMs = 0) => new Date(Date.now() + offsetMs).toISOString();
+const currentEpochMs = () => Date.now();
 
 export default function Contests() {
   const { isAuthenticated, isAdmin } = useAuth();
@@ -107,8 +108,9 @@ export default function Contests() {
   const handleAdminMakeLive = async (contestId, durationMins = 120) => {
     try {
       const contest = contests.find((c) => c.id === contestId);
-      const startTime = currentIsoOffset(-60000);
-      const endTime = currentIsoOffset(durationMins * 60000);
+      const now = currentEpochMs();
+      const startTime = toLocalDateTimeIso(now - 60000);
+      const endTime = toLocalDateTimeIso(now + durationMins * 60000);
       await adminApi.updateContest(contestId, {
         title: contest?.name || "Contest Championship",
         description: contest?.description || "",

@@ -153,6 +153,7 @@ public class LeaderboardRepository {
         LocalDateTime threshold = switch (resolvedRange) {
             case TODAY -> now.toLocalDate().atStartOfDay();
             case WEEK -> now.minusDays(7);
+            case MONTH -> now.minusDays(30);
             case ALL_TIME -> null;
         };
 

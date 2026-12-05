@@ -16,7 +16,7 @@ import {
   Sliders,
   RefreshCw,
 } from "lucide-react";
-import { systemConfigApi } from "../../services/api";
+import { systemConfigApi, healthApi } from "../../services/api";
 
 const DEFAULT_CONFIG = {
   maintenanceMode: false,
@@ -38,14 +38,21 @@ export default function SystemConfigWorkspace({ showNotification = () => {} }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showConfirmMaintenance, setShowConfirmMaintenance] = useState(false);
+  const [healthDetails, setHealthDetails] = useState(null);
 
   const fetchConfig = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await systemConfigApi.getConfig();
-      if (res && typeof res === "object") {
-        setConfig((prev) => ({ ...prev, ...res }));
-        setInitialConfig(res);
+      const [res, healthRes] = await Promise.allSettled([
+        systemConfigApi.getConfig(),
+        healthApi.getDetails(),
+      ]);
+      if (res.status === "fulfilled" && res.value && typeof res.value === "object") {
+        setConfig((prev) => ({ ...prev, ...res.value }));
+        setInitialConfig(res.value);
+      }
+      if (healthRes.status === "fulfilled" && healthRes.value) {
+        setHealthDetails(healthRes.value);
       }
     } catch (err) {
       console.warn("Could not fetch remote system config:", err);
@@ -159,6 +166,46 @@ export default function SystemConfigWorkspace({ showNotification = () => {} }) {
           </button>
         </div>
       </div>
+
+      {/* INFRASTRUCTURE HEALTH TELEMETRY */}
+      {healthDetails && (
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-heading text-sm font-extrabold text-[#0A0E1A] flex items-center gap-2">
+              <Server size={16} className="text-[#E5322D]" />
+              Backend Infrastructure Health
+            </h3>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                String(healthDetails.status).toUpperCase() === "UP"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+              }`}
+            >
+              {healthDetails.status || "UNKNOWN"}
+            </span>
+          </div>
+          {healthDetails.components && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {Object.entries(healthDetails.components).map(([comp, state]) => (
+                <div
+                  key={comp}
+                  className="flex items-center justify-between rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 text-xs"
+                >
+                  <span className="font-semibold text-[#0A0E1A] truncate pr-2">{comp}</span>
+                  <span
+                    className={`font-mono font-bold text-[10px] ${
+                      String(state).toUpperCase() === "UP" ? "text-[#059669]" : "text-[#E5322D]"
+                    }`}
+                  >
+                    {state}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* MASTER MAINTENANCE MODE CARD */}
       <div

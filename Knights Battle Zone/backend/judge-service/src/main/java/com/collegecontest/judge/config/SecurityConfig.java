@@ -34,9 +34,9 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(request -> {
                     CorsConfiguration cfg = new CorsConfiguration();
-                    cfg.setAllowedOrigins(corsOriginProperties.asList());
-                    cfg.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-                    cfg.setAllowedHeaders(java.util.List.of("Content-Type", "Accept", "X-Judge-Token"));
+                    cfg.setAllowedOriginPatterns(corsOriginProperties.asList());
+                    cfg.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
+                    cfg.setAllowedHeaders(java.util.List.of("*"));
                     cfg.setAllowCredentials(false);
                     return cfg;
                 }))

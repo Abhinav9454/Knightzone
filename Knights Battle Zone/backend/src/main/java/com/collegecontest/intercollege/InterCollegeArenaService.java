@@ -16,15 +16,18 @@ public class InterCollegeArenaService {
     private final UserCollegeRepository userCollegeRepository;
     private final ContestParticipantRepository contestParticipantRepository;
     private final CollegeRankingRepository collegeRankingRepository;
+    private final CollegeRepository collegeRepository;
 
     public InterCollegeArenaService(SubmissionStatsRepository submissionStatsRepository,
             UserCollegeRepository userCollegeRepository,
             ContestParticipantRepository contestParticipantRepository,
-            CollegeRankingRepository collegeRankingRepository) {
+            CollegeRankingRepository collegeRankingRepository,
+            CollegeRepository collegeRepository) {
         this.submissionStatsRepository = submissionStatsRepository;
         this.userCollegeRepository = userCollegeRepository;
         this.contestParticipantRepository = contestParticipantRepository;
         this.collegeRankingRepository = collegeRankingRepository;
+        this.collegeRepository = collegeRepository;
     }
 
     @Transactional
@@ -35,13 +38,16 @@ public class InterCollegeArenaService {
 
         Map<Long, Double> collegeTotals = new HashMap<>();
         for (Long uid : users) {
-            Long collegeId = userCollegeRepository.findCollegeIdByUserId(uid);
-            if (collegeId == null)
+            String collegeName = userCollegeRepository.findCollegeNameByUserId(uid);
+            if (collegeName == null || collegeName.isBlank())
+                continue;
+            Optional<College> collegeOpt = collegeRepository.findFirstByNameIgnoreCase(collegeName.trim());
+            if (collegeOpt.isEmpty())
                 continue;
             Double score = contestParticipantRepository.findTotalScoreByContestAndUser(contestId, uid);
             if (score == null)
                 score = 0.0;
-            collegeTotals.merge(collegeId, score, Double::sum);
+            collegeTotals.merge(collegeOpt.get().getId(), score, Double::sum);
         }
 
         LocalDate month = LocalDate.now().withDayOfMonth(1);

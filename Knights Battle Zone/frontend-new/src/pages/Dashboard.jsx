@@ -26,7 +26,7 @@ import { dashboardApi, placementApi, contestsApi, streaksApi } from "../services
 import { RankBadge } from "../components/svg";
 
 export default function DashboardPage() {
-  const { user, role, isAdmin } = useAuth();
+  const { user, role, isAdmin, isAuthenticated } = useAuth();
   const [summary, setSummary] = useState(null);
   const [topics, setTopics] = useState([]);
   const [upcomingContests, setUpcomingContests] = useState([]);
@@ -40,10 +40,10 @@ export default function DashboardPage() {
     let isMounted = true;
 
     Promise.allSettled([
-      dashboardApi.getSummary(),
-      placementApi.getReadiness(),
+      isAuthenticated ? dashboardApi.getSummary() : Promise.resolve(null),
+      isAuthenticated ? placementApi.getReadiness() : Promise.resolve(null),
       contestsApi.getAll(0, 6),
-      streaksApi.getMy(),
+      isAuthenticated ? streaksApi.getMy() : Promise.resolve(null),
     ])
       .then(([summaryRes, readinessRes, contestsRes, streakRes]) => {
         if (!isMounted) return;
@@ -103,7 +103,7 @@ export default function DashboardPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const liveMilestones = [
     {

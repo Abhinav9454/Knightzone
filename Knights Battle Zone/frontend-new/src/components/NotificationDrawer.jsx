@@ -15,51 +15,108 @@ import {
 import { notificationsApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
-export default function NotificationDrawer({ isOpen, onClose }) {
+function resolveNotificationTarget(type = "") {
+  const upper = String(type || "").toUpperCase();
+  if (upper.includes("DUEL") || upper.includes("MATCH")) {
+    return { actionUrl: "/arena", actionLabel: "Open Arena" };
+  }
+  if (upper.includes("CONTEST") || upper.includes("PROCTOR")) {
+    return { actionUrl: "/contests", actionLabel: "View Contests" };
+  }
+  if (upper.includes("RATING") || upper.includes("LEADERBOARD") || upper.includes("RANK")) {
+    return { actionUrl: "/leaderboard", actionLabel: "View Standings" };
+  }
+  if (upper.includes("JOB") || upper.includes("PLACEMENT") || upper.includes("APPLICATION")) {
+    return { actionUrl: "/jobs", actionLabel: "Open Placement Hub" };
+  }
+  if (upper.includes("BADGE") || upper.includes("ACHIEVEMENT")) {
+    return { actionUrl: "/profile", actionLabel: "View Profile" };
+  }
+  return { actionUrl: "/dashboard", actionLabel: "View Details" };
+}
+
+export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChange }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [filter, setFilter] = useState("ALL");
 
   useEffect(() => {
-    if (user?.id) {
-      notificationsApi
-        .getNotifications(user.id)
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            const mapped = data.map((n) => ({
-              id: "backend-" + n.id,
-              type: n.type || "SYSTEM_ALERT",
-              title: n.title || "Knightzone System Alert",
-              message: n.message || n.content || "Notification update",
-              timestamp: n.createdAt
-                ? new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-                : "Recent",
-              read: Boolean(n.isRead ?? n.read),
-              actionUrl: "/dashboard",
-              actionLabel: "View Details",
-              badgeColor: "text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]",
-            }));
-            setNotifications(mapped);
-          }
-        })
-        .catch(() => null);
+    if (!user?.id) {
+      return;
     }
-  }, [user]);
+    let active = true;
+    notificationsApi
+      .getNotifications(user.id)
+      .then((data) => {
+        if (!active) return;
+        const rows = Array.isArray(data) ? data : [];
+        const mapped = rows.map((n) => {
+          const target = resolveNotificationTarget(n.type);
+          return {
+            id: "backend-" + n.id,
+            rawId: n.id,
+            type: n.type || "SYSTEM_ALERT",
+            title: n.title || "Knightzone System Alert",
+            message: n.message || n.content || "Notification update",
+            timestamp: n.createdAt
+              ? new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : "Recent",
+            read: Boolean(n.isRead ?? n.read),
+            actionUrl: n.actionUrl || target.actionUrl,
+            actionLabel: n.actionLabel || target.actionLabel,
+            badgeColor: "text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]",
+          };
+        });
+        setNotifications(mapped);
+        onUnreadCountChange?.(mapped.filter((item) => !item.read).length);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [user?.id, isOpen, onUnreadCountChange]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const visibleNotifications = user?.id ? notifications : [];
+  const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
-  const markAllAsRead = () => {
+  const markAllAsRead = async () => {
+    const previous = notifications;
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    onUnreadCountChange?.(0);
+    if (user?.id) {
+      try {
+        await notificationsApi.markRead(null, user.id);
+        window.dispatchEvent(new CustomEvent("kbz:notifications-updated"));
+      } catch {
+        setNotifications(previous);
+        onUnreadCountChange?.(previous.filter((n) => !n.read).length);
+      }
+    }
   };
 
-  const markAsRead = (id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const markAsRead = async (itemOrId) => {
+    const targetId = typeof itemOrId === "object" ? itemOrId.id : itemOrId;
+    const rawId = typeof itemOrId === "object" ? itemOrId.rawId : null;
+    const existing = notifications.find((n) => n.id === targetId);
+    if (!existing || existing.read) return;
+
+    const updated = notifications.map((n) => (n.id === targetId ? { ...n, read: true } : n));
+    setNotifications(updated);
+    onUnreadCountChange?.(updated.filter((n) => !n.read).length);
+
+    if (user?.id && rawId != null) {
+      try {
+        await notificationsApi.markRead(rawId, user.id);
+        window.dispatchEvent(new CustomEvent("kbz:notifications-updated"));
+      } catch {
+        setNotifications(notifications);
+        onUnreadCountChange?.(notifications.filter((n) => !n.read).length);
+      }
+    }
   };
 
-  const filtered = notifications.filter((n) => {
+  const filtered = visibleNotifications.filter((n) => {
     if (filter === "ALL") return true;
     if (filter === "UNREAD") return !n.read;
     if (filter === "DUELS") return n.type === "DUEL_INVITE";
@@ -173,7 +230,7 @@ export default function NotificationDrawer({ isOpen, onClose }) {
               filtered.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => markAsRead(item.id)}
+                  onClick={() => markAsRead(item)}
                   className={`relative rounded-xl border p-4 transition cursor-pointer ${
                     item.read
                       ? "border-[#E5E7EB] bg-[#F8FAFC]/70 opacity-85 hover:opacity-100"

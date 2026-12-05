@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Shield,
   ShieldCheck,
@@ -64,7 +64,8 @@ const LinkedinIcon = ({ className = "w-4 h-4 text-blue-600" }) => (
 );
 
 export default function Profile() {
-  const { user: authUser, isAdmin, isAuthenticated, updateUserData } = useAuth();
+  const navigate = useNavigate();
+  const { user: authUser, isAdmin, isAuthenticated, updateUserData, logout } = useAuth();
 
   // Baseline state initialized with authUser to prevent empty screen flashes
   const [profile, setProfile] = useState(() => authUser || null);
@@ -110,8 +111,8 @@ export default function Profile() {
   const [passError, setPassError] = useState("");
 
   // Settings State
-  const [privacyEmail, setPrivacyEmail] = useState("REGISTERED");
-  const [privacyActivity, setPrivacyActivity] = useState("PUBLIC");
+  const [privacyEmail, setPrivacyEmail] = useState("private");
+  const [privacyActivity, setPrivacyActivity] = useState("public");
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [pushNotifications, setPushNotifications] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -128,6 +129,17 @@ export default function Profile() {
   const [trackerSummary, setTrackerSummary] = useState(null);
   const [syncingPlatform, setSyncingPlatform] = useState(null);
   const [showConnectModal, setShowConnectModal] = useState(false);
+
+  // Recent Activity, Achievements & Account Deletion
+  const [recentActivity, setRecentActivity] = useState([]);
+  const [achievements, setAchievements] = useState([]);
+  const [skillGapData, setSkillGapData] = useState(null);
+  const [weeklyInsights, setWeeklyInsights] = useState(null);
+  const [trackerReport, setTrackerReport] = useState(null);
+  const [ratingHistory, setRatingHistory] = useState([]);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [connectPlatform, setConnectPlatform] = useState("LEETCODE");
   const [connectUsername, setConnectUsername] = useState("");
   const [connectToken, setConnectToken] = useState("");
@@ -135,7 +147,12 @@ export default function Profile() {
   const [connectError, setConnectError] = useState("");
   const [, setConnectSuccess] = useState("");
 
+  const authUserId = authUser?.id;
+  const loadInFlightRef = useRef(false);
+
   const loadProfile = useCallback(async () => {
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     try {
       setLoading(true);
       setError(null);
@@ -163,21 +180,72 @@ export default function Profile() {
           .then((cal) => setActivityData(Array.isArray(cal) ? cal : []))
           .catch(() => null);
 
-        // Load badges
+        // Load badges (merge user unlocked badges with full catalog)
         if (data.id) {
-          badgesApi
-            .getUserBadges(data.id)
-            .then((b) => setBadges(Array.isArray(b) ? b : []))
+          Promise.allSettled([
+            badgesApi.getUserBadges(data.id),
+            badgesApi.getAll(),
+          ])
+            .then(([userRes, allRes]) => {
+              const userBadges = userRes.status === "fulfilled" && Array.isArray(userRes.value) ? userRes.value : [];
+              const catalog = allRes.status === "fulfilled" && Array.isArray(allRes.value) ? allRes.value : [];
+              if (catalog.length === 0) {
+                setBadges(userBadges);
+                return;
+              }
+              const unlockedIds = new Set(userBadges.map((b) => b.id || b.code || b.name));
+              const merged = catalog.map((b) => ({
+                ...b,
+                unlocked: unlockedIds.has(b.id || b.code || b.name),
+              }));
+              setBadges(merged);
+            })
             .catch(() => null);
         }
+
+        // Load tracker skill-gap & weekly insights
+        trackerApi
+          .getSkillGap("SDE")
+          .then((gap) => setSkillGapData(gap || null))
+          .catch(() => null);
+
+        trackerApi
+          .getWeeklyInsights()
+          .then((wk) => setWeeklyInsights(wk || null))
+          .catch(() => null);
+
+        trackerApi
+          .getReport()
+          .then((rep) => setTrackerReport(rep || null))
+          .catch(() => null);
+
+        if (data.id) {
+          profileApi
+            .getRatingHistory(data.id)
+            .then((hist) => setRatingHistory(Array.isArray(hist) ? hist : []))
+            .catch(() => setRatingHistory([]));
+        }
+
+        // Load recent activity feed & account achievements
+        profileApi
+          .getActivity()
+          .then((events) => setRecentActivity(Array.isArray(events) ? events : []))
+          .catch(() => setRecentActivity([]));
+
+        profileApi
+          .getAchievements()
+          .then((items) => setAchievements(Array.isArray(items) ? items : []))
+          .catch(() => setAchievements([]));
 
         // Load settings
         profileApi
           .getSettings()
           .then((s) => {
             if (s) {
-              setPrivacyEmail(s.privacyEmail || "REGISTERED");
-              setPrivacyActivity(s.privacyActivity || "PUBLIC");
+              const emailPriv = String(s.privacyEmail || "private").toLowerCase();
+              const activityPriv = String(s.privacyActivity || "public").toLowerCase();
+              setPrivacyEmail(emailPriv === "registered" ? "loggedin" : emailPriv);
+              setPrivacyActivity(activityPriv === "anonymous" ? "private" : activityPriv);
               setEmailNotifications(s.emailNotifications ?? true);
               setPushNotifications(s.pushNotifications ?? true);
             }
@@ -206,7 +274,7 @@ export default function Profile() {
           .getMyDuels()
           .then((duels) => {
             if (!Array.isArray(duels)) return;
-            const myId = data.id || authUser?.id;
+            const myId = data.id || authUserId;
             const completed = duels.filter((d) => String(d.status || "").toUpperCase() === "COMPLETED");
             const wins = completed.filter((d) => d.winnerId != null && Number(d.winnerId) === Number(myId)).length;
             const losses = completed.filter((d) => d.winnerId != null && Number(d.winnerId) !== Number(myId)).length;
@@ -230,13 +298,14 @@ export default function Profile() {
       }
     } catch (err) {
       console.warn("Could not fetch remote profile:", err);
-      if (!authUser) {
+      if (!authUserId) {
         setError("Failed to load user profile. Please log in.");
       }
     } finally {
+      loadInFlightRef.current = false;
       setLoading(false);
     }
-  }, [authUser, updateUserData]);
+  }, [authUserId, updateUserData]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -460,6 +529,27 @@ export default function Profile() {
       setSettingsError("Failed to update settings.");
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    setDeleteError("");
+    if (deleteConfirmText.trim().toUpperCase() !== "DELETE") {
+      setDeleteError('Type "DELETE" to permanently delete or anonymize your account.');
+      return;
+    }
+    try {
+      setDeletingAccount(true);
+      await profileApi.deleteAccount(deleteConfirmText.trim());
+      logout();
+      navigate("/");
+    } catch (err) {
+      setDeleteError(
+        err?.response?.data?.message || "Failed to delete account. Please try again."
+      );
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -869,6 +959,57 @@ export default function Profile() {
                     <span>More</span>
                   </div>
                 </div>
+
+                {/* Rating History Card */}
+                {ratingHistory.length > 0 && (
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#0A0E1A] flex items-center gap-2">
+                        <TrendingUp size={16} className="text-[#E5322D]" />
+                        Elo Rating History
+                      </h3>
+                      <span className="text-[11px] font-mono text-[#5A6478]">
+                        {ratingHistory.length} updates
+                      </span>
+                    </div>
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {ratingHistory.slice(0, 12).map((item, idx) => {
+                        const delta = Math.round(item.change ?? (item.newRating - item.oldRating));
+                        const positive = delta >= 0;
+                        return (
+                          <div
+                            key={item.id || idx}
+                            className="flex items-center justify-between rounded-xl border border-gray-100 bg-[#F8FAFC] px-3.5 py-2 text-xs"
+                          >
+                            <div className="min-w-0 pr-3">
+                              <p className="font-semibold text-[#0A0E1A] truncate">
+                                {item.reason || "Contest / Duel Adjustment"}
+                              </p>
+                              <p className="text-[10px] font-mono text-[#5A6478]">
+                                {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Recorded"}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0 font-mono">
+                              <span className="text-[#5A6478]">
+                                {Math.round(item.oldRating)} →{" "}
+                                <strong className="text-[#0A0E1A]">{Math.round(item.newRating)}</strong>
+                              </span>
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                  positive
+                                    ? "bg-[#ECFDF5] text-[#059669]"
+                                    : "bg-[#FEF2F2] text-[#E5322D]"
+                                }`}
+                              >
+                                {positive ? `+${delta}` : delta}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Verified Skills */}
                 <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
@@ -1366,6 +1507,108 @@ export default function Profile() {
                 </div>
               </div>
             )}
+
+            {trackerReport && (
+              <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2]/40 p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#B91C1C]">
+                    Unified Performance Report
+                  </h4>
+                  <p className="mt-1 text-xs text-[#0A0E1A]">
+                    Total Solved:{" "}
+                    <strong>{trackerReport.summary?.totalProblemsSolved ?? trackerSummary?.totalProblemsSolved ?? 0}</strong>{" "}
+                    · Weak Topics:{" "}
+                    <strong>{trackerReport.skillGap?.weakTopics?.slice(0, 3).join(", ") || "None detected"}</strong>
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono text-[#5A6478] shrink-0">
+                  {trackerReport.generatedAt
+                    ? `Generated ${new Date(trackerReport.generatedAt).toLocaleString()}`
+                    : "Synced Report"}
+                </span>
+              </div>
+            )}
+
+            {/* Tracker Skill-Gap & Weekly Insights */}
+            {(skillGapData || weeklyInsights) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {skillGapData && (
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478]">
+                      Role Skill-Gap ({skillGapData.targetRole || "SDE"})
+                    </h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(skillGapData.weakTopics || []).map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                        >
+                          Focus: {t}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {weeklyInsights && (
+                  <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478]">
+                      Weekly Performance Insight
+                    </h4>
+                    <p className="text-xs text-[#0A0E1A] leading-relaxed">{weeklyInsights.summary}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Recent Activity & Account Milestones */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-4 flex items-center gap-2">
+                  <Code2 size={14} className="text-[#E5322D]" />
+                  Recent Activity Feed
+                </h4>
+                {recentActivity.length === 0 ? (
+                  <p className="text-xs text-[#5A6478]">
+                    No recent problem submissions or quiz attempts recorded yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {recentActivity.map((event, idx) => (
+                      <li
+                        key={idx}
+                        className="rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#0A0E1A]"
+                      >
+                        {event}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#5A6478] mb-4 flex items-center gap-2">
+                  <Award size={14} className="text-[#D97706]" />
+                  Knight Status &amp; Achievements
+                </h4>
+                {achievements.length === 0 ? (
+                  <p className="text-xs text-[#5A6478]">
+                    Complete your profile and participate in contests to unlock milestones.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {achievements.map((item, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#065F46]"
+                      >
+                        <CheckCircle2 size={13} className="text-[#059669]" />
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1725,6 +1968,7 @@ export default function Profile() {
 
         {/* ==================== TAB 3: SECURITY & PASSWORD ==================== */}
         {activeTab === "security" && (
+          <div className="space-y-6">
           <form
             onSubmit={handleChangePassword}
             className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 shadow-xs space-y-6 max-w-xl"
@@ -1823,6 +2067,50 @@ export default function Profile() {
               {changingPass ? "Updating Password..." : "Update Password"}
             </button>
           </form>
+
+          <form
+            onSubmit={handleDeleteAccount}
+            className="mt-6 rounded-2xl border border-[#FECACA] bg-[#FEF2F2]/50 p-6 sm:p-8 shadow-xs space-y-4 max-w-xl"
+          >
+            <div>
+              <h3 className="font-heading text-base font-extrabold text-[#991B1B] flex items-center gap-2">
+                <Trash2 size={18} className="text-[#E5322D]" />
+                Danger Zone: Delete Account
+              </h3>
+              <p className="text-xs text-[#7F1D1D] mt-1">
+                Permanently remove or anonymize your personal account data. This action cannot be undone.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="rounded-xl border border-[#FECACA] bg-white p-3 text-xs font-bold text-[#B91C1C]">
+                {deleteError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-[#991B1B] mb-1.5">
+                Type DELETE to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full rounded-xl border border-[#FECACA] bg-white px-3.5 py-2.5 text-xs font-mono font-bold text-[#0A0E1A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#E5322D]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={deletingAccount}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#E5322D] bg-[#E5322D] py-2.5 text-xs font-bold text-white hover:bg-[#B91C1C] transition disabled:opacity-50"
+            >
+              <Trash2 size={14} />
+              {deletingAccount ? "Deleting Account..." : "Delete My Account"}
+            </button>
+          </form>
+          </div>
         )}
 
         {/* ==================== TAB 4: PRIVACY & SETTINGS ==================== */}
@@ -1864,9 +2152,9 @@ export default function Profile() {
                   onChange={(e) => setPrivacyEmail(e.target.value)}
                   className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white transition"
                 >
-                  <option value="PUBLIC">Public (Visible to everyone)</option>
-                  <option value="REGISTERED">Registered Knights Only</option>
-                  <option value="PRIVATE">Private (Only visible to you and Admins)</option>
+                  <option value="public">Public (Visible to everyone)</option>
+                  <option value="loggedin">Registered Knights Only</option>
+                  <option value="private">Private (Only visible to you and Admins)</option>
                 </select>
               </div>
 
@@ -1879,8 +2167,8 @@ export default function Profile() {
                   onChange={(e) => setPrivacyActivity(e.target.value)}
                   className="w-full rounded-xl border border-gray-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#0A0E1A] focus:outline-none focus:border-[#E5322D] focus:bg-white transition"
                 >
-                  <option value="PUBLIC">Public (Show on Global &amp; College Leaderboards)</option>
-                  <option value="ANONYMOUS">Anonymous (Hide username on public rankings)</option>
+                  <option value="public">Public (Show on Global &amp; College Leaderboards)</option>
+                  <option value="private">Anonymous / Private (Hide activity on public rankings)</option>
                 </select>
               </div>
 

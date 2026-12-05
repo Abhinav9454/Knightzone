@@ -39,6 +39,7 @@ import AntiCheatWorkspace from "./admin/AntiCheatWorkspace";
 import UsersWorkspace from "./admin/UsersWorkspace";
 import AuditLogsWorkspace from "./admin/AuditLogsWorkspace";
 import SystemConfigWorkspace from "./admin/SystemConfigWorkspace";
+import InterviewBankWorkspace from "./admin/InterviewBankWorkspace";
 
 export default function Admin() {
   const { user, isAdmin, isAuthenticated } = useAuth();
@@ -58,7 +59,7 @@ export default function Admin() {
     if (lower === "config" || lower === "system-config" || lower === "settings") {
       return "config";
     }
-    if (["overview", "contests", "problems", "quizzes", "jobs", "support", "users", "audit", "config"].includes(lower)) {
+    if (["overview", "contests", "problems", "quizzes", "interviews", "jobs", "support", "users", "audit", "config"].includes(lower)) {
       return lower;
     }
     return "overview";
@@ -96,6 +97,7 @@ export default function Admin() {
 
   // Security Gatekeeper Check (enforced via verified JWT role in AuthContext)
   const isDesignatedAdmin = Boolean(isAdmin || (user?.role && user.role.toUpperCase() === "ADMIN"));
+  const designatedEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@knightzone.dev";
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);
@@ -241,6 +243,7 @@ export default function Admin() {
     { id: "contests", label: "Tournaments", icon: Trophy, count: contests.length },
     { id: "problems", label: "Problem Bank", icon: Code2, count: problems.length },
     { id: "quizzes", label: "Quizzes", icon: HelpCircle, count: quizzes.length },
+    { id: "interviews", label: "Interview Bank", icon: Layers, count: null },
     { id: "jobs", label: "Career Drives", icon: Briefcase, count: jobs.length },
     { id: "support", label: "Live Support Desk", icon: LifeBuoy, count: supportQueue.length },
     { id: "integrity", label: "Anti-Cheat", icon: ShieldAlert, count: flaggedSubmissions.length + reviewFlags.length },
@@ -396,6 +399,11 @@ export default function Admin() {
             showNotification={showNotification}
             triggerStudio={quizStudioTrigger}
           />
+        )}
+
+        {/* WORKSPACE 4B: MOCK INTERVIEW BANK & ANALYTICS */}
+        {activeTab === "interviews" && (
+          <InterviewBankWorkspace showNotification={showNotification} />
         )}
 
         {/* WORKSPACE 5: CAREER DRIVES */}
